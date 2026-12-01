@@ -93,12 +93,24 @@ export default function PatientDetailsForm({navigation, route}: Props) {
       : '',
   );
   const [district, setDistrict] = useState(existing?.district || '');
+  const existingComorbidities = Array.isArray(existing?.patient_comorbidities)
+    ? existing.patient_comorbidities
+    : Array.isArray(existing?.comorbidities)
+    ? existing.comorbidities
+    : [];
+  const customExistingCom = existingComorbidities.filter(
+    c => !COMORBIDITY_OPTIONS.includes(c),
+  );
   const [comorbidities, setComorbidities] = useState<string[]>(
-    Array.isArray(existing?.patient_comorbidities)
-      ? existing.patient_comorbidities
-      : Array.isArray(existing?.comorbidities)
-      ? existing.comorbidities
+    existingComorbidities.length > 0
+      ? [
+          ...existingComorbidities.filter(c => COMORBIDITY_OPTIONS.includes(c)),
+          ...(customExistingCom.length > 0 ? ['Other'] : []),
+        ]
       : ['Diabetes Type 2'],
+  );
+  const [otherComorbidityText, setOtherComorbidityText] = useState(
+    customExistingCom.join(', '),
   );
   const [isFollowup, setIsFollowup] = useState(
     Boolean(params.isFollowup ?? existing?.is_followup),
@@ -150,10 +162,22 @@ export default function PatientDetailsForm({navigation, route}: Props) {
     if (isFollowup && !patientId.trim()) {
       Alert.alert(
         'Patient ID Required',
-        'Enter the existing Patient ID for a 1-month follow-up visit.',
+        'Enter the existing Patient ID for a follow-up visit.',
       );
       return;
     }
+
+    const baseComorbidities = comorbidities.filter(c => c !== 'Other');
+    const customCom =
+      comorbidities.includes('Other') && otherComorbidityText.trim()
+        ? otherComorbidityText
+            .split(',')
+            .map(s => s.trim())
+            .filter(Boolean)
+        : [];
+    const mergedComorbidities = Array.from(
+      new Set([...baseComorbidities, ...customCom]),
+    );
 
     const details: PatientDetailsDraft = {
       segment,
@@ -165,7 +189,7 @@ export default function PatientDetailsForm({navigation, route}: Props) {
       bpDiastolic: diaNum,
       bloodSugar: sugarNum,
       district: district.trim() || undefined,
-      comorbidities,
+      comorbidities: mergedComorbidities,
       isFollowup,
     };
 
@@ -257,9 +281,9 @@ export default function PatientDetailsForm({navigation, route}: Props) {
           <View style={styles.card}>
             <View style={styles.switchRow}>
               <View style={{flex: 1}}>
-                <Text style={styles.switchTitle}>Is Follow-up Visit?</Text>
+                <Text style={styles.switchTitle}>Follow-up Visit?</Text>
                 <Text style={styles.switchHint}>
-                  Use the same Patient ID for 1-month follow-up tracking.
+                  Use the same Patient ID for follow-up visit tracking.
                 </Text>
               </View>
               <Switch
@@ -389,6 +413,15 @@ export default function PatientDetailsForm({navigation, route}: Props) {
                 );
               })}
             </View>
+            {comorbidities.includes('Other') && (
+              <TextInput
+                value={otherComorbidityText}
+                onChangeText={setOtherComorbidityText}
+                placeholder="Write other comorbidities (comma-separated, e.g. Thyroid, Asthma)"
+                placeholderTextColor="rgba(148,163,184,0.75)"
+                style={[styles.input, {marginTop: 10}]}
+              />
+            )}
           </View>
 
           <TouchableOpacity

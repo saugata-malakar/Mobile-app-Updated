@@ -26,6 +26,7 @@ import type {
 import {getAuthSession, logoutV4} from '../../services/authService';
 import {
   approveAdminUser,
+  creditAdminPayment,
   getAdminPayments,
   getAdminStats,
   getAdminSubmissions,
@@ -172,6 +173,16 @@ export default function AdminHomeScreen({navigation}: Props) {
       Alert.alert('Updated', `Submission marked as ${decision}.`);
     } catch (err: any) {
       Alert.alert('Override Failed', err?.message || 'Error updating status.');
+    }
+  };
+
+  const handleCreditPayment = async (paymentId: string) => {
+    try {
+      await creditAdminPayment(paymentId);
+      loadAll();
+      Alert.alert('Credited ✓', 'Incentive manually credited by Admin.');
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Could not credit payment.');
     }
   };
 
@@ -644,6 +655,29 @@ export default function AdminHomeScreen({navigation}: Props) {
                     <Text style={[styles.badgeText, {color: '#86EFAC'}]}>
                       Paid ✓
                     </Text>
+                  </View>
+                ) : p.status === 'pending_credit' ? (
+                  <View style={{flexDirection: 'row', gap: 6}}>
+                    <TouchableOpacity
+                      style={[
+                        styles.badge,
+                        {backgroundColor: 'rgba(245, 158, 11, 0.28)'},
+                      ]}
+                      onPress={() => handleCreditPayment(p.payment_id)}>
+                      <Text style={[styles.badgeText, {color: '#FDE68A'}]}>
+                        ✓ Credit Now
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[
+                        styles.badge,
+                        {backgroundColor: 'rgba(37, 99, 235, 0.28)'},
+                      ]}
+                      onPress={() => handleMarkPaid(p.payment_id)}>
+                      <Text style={[styles.badgeText, {color: '#93C5FD'}]}>
+                        Mark Paid
+                      </Text>
+                    </TouchableOpacity>
                   </View>
                 ) : (
                   <TouchableOpacity

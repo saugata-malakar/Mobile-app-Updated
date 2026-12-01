@@ -1,5 +1,7 @@
 import axios from 'axios';
 import {
+  sandboxAdminCreateManualPayment,
+  sandboxAdminCreditPayment,
   sandboxAdminMarkPaid,
   sandboxAdminOverride,
   sandboxAdminPayments,
@@ -20,6 +22,7 @@ import {
   sandboxModeratorFieldWorkers,
   sandboxModeratorQueue,
   sandboxModeratorReject,
+  sandboxModeratorRevert,
   sandboxMyPayments,
   sandboxMySubmissions,
   sandboxRegister,
@@ -215,6 +218,7 @@ export function persistUserSession(data) {
     worker_id: user.worker_id || data.worker_id || '',
     worker_type: workerType,
     district: user.district || data.district || '',
+    hub_name: user.hub_name || data.hub_name || 'Midnapore Apex Hub',
     specialization: user.specialization || user.specialisation || data.specialization || '',
     status: user.status || 'active',
   };
@@ -453,6 +457,13 @@ export async function moderatorReject(subId, reason) {
   );
 }
 
+export async function moderatorRevertApproval(subId, reason = '') {
+  return withFallback(
+    () => api.post(`/api/v1/moderator/${subId}/revert`, { reason }),
+    () => sandboxModeratorRevert(subId, reason)
+  );
+}
+
 // ── Doctor Validation Queue APIs ─────────────────────────────────────────────
 
 export async function fetchDoctorValidationQueue() {
@@ -562,6 +573,20 @@ export async function markAdminPaymentPaid(paymentId) {
   return withFallback(
     () => api.post(`/api/v1/admin/payments/${paymentId}/mark-paid`),
     () => sandboxAdminMarkPaid(paymentId)
+  );
+}
+
+export async function creditAdminPayment(paymentId) {
+  return withFallback(
+    () => api.post(`/api/v1/admin/payments/${paymentId}/credit`),
+    () => sandboxAdminCreditPayment(paymentId)
+  );
+}
+
+export async function createManualAdminPayment(payload) {
+  return withFallback(
+    () => api.post('/api/v1/admin/payments/manual', payload),
+    () => sandboxAdminCreateManualPayment(payload)
   );
 }
 

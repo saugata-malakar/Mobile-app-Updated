@@ -49,6 +49,7 @@ export default function FieldCollectorPortal() {
   const [bloodSugar, setBloodSugar] = useState('');
   const [district, setDistrict] = useState(user?.district || 'Paschim Medinipur');
   const [comorbidities, setComorbidities] = useState(['Type 2 Diabetes']);
+  const [otherComorbidityText, setOtherComorbidityText] = useState('');
 
   // Draft Submission & Photos
   const [submissionId, setSubmissionId] = useState('');
@@ -113,22 +114,35 @@ export default function FieldCollectorPortal() {
     });
   };
 
+  const buildMergedComorbidities = () => {
+    const base = comorbidities.filter((c) => c !== 'Other');
+    if (comorbidities.includes('Other') && otherComorbidityText.trim()) {
+      const custom = otherComorbidityText
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean);
+      return [...new Set([...base, ...custom])];
+    }
+    return base;
+  };
+
   const ensureSubmissionDraft = async () => {
     if (submissionId) return submissionId;
     if (!patientName.trim() || !patientAge || !patientWeight || !bpSystolic || !bpDiastolic || !bloodSugar) {
       throw new Error('Please fill Patient Name, Age, Weight, Blood Pressure, and Blood Sugar before uploading photos.');
     }
     if (isFollowup && !patientId.trim()) {
-      throw new Error('Please enter the existing Patient ID for a 1-month follow-up visit.');
+      throw new Error('Please enter the existing Patient ID for a follow-up visit.');
     }
     const res = await createSubmission({
+      segment,
       patient_name: patientName.trim(),
       patient_age: Number(patientAge),
       patient_weight_kg: Number(patientWeight),
       bp_systolic: Number(bpSystolic),
       bp_diastolic: Number(bpDiastolic),
       blood_sugar: Number(bloodSugar),
-      comorbidities,
+      comorbidities: buildMergedComorbidities(),
       district: district.trim(),
       is_followup: isFollowup ? 1 : 0,
       patient_id: isFollowup ? patientId.trim() : undefined,
@@ -194,7 +208,7 @@ export default function FieldCollectorPortal() {
           bp_systolic: Number(bpSystolic),
           bp_diastolic: Number(bpDiastolic),
           blood_sugar: Number(bloodSugar),
-          comorbidities,
+          comorbidities: buildMergedComorbidities(),
           district: district.trim(),
         });
       }
@@ -232,6 +246,8 @@ export default function FieldCollectorPortal() {
     setBpDiastolic('');
     setBloodSugar('');
     setPatientId('');
+    setComorbidities(['Type 2 Diabetes']);
+    setOtherComorbidityText('');
   };
 
   const startEditSubmission = async (item) => {
@@ -258,7 +274,14 @@ export default function FieldCollectorPortal() {
     setBpDiastolic(full.bp_diastolic !== undefined && full.bp_diastolic !== null ? String(full.bp_diastolic) : '');
     setBloodSugar(full.blood_sugar !== undefined && full.blood_sugar !== null ? String(full.blood_sugar) : '');
     setDistrict(full.district || user?.district || 'Paschim Medinipur');
-    setComorbidities(Array.isArray(full.comorbidities) ? full.comorbidities : ['Type 2 Diabetes']);
+    const loadedCom = Array.isArray(full.comorbidities) ? full.comorbidities : ['Type 2 Diabetes'];
+    const presets = COMORBIDITY_OPTIONS.filter((x) => x !== 'Other');
+    const customList = loadedCom.filter((c) => !presets.includes(c));
+    setComorbidities([
+      ...loadedCom.filter((c) => presets.includes(c)),
+      ...(customList.length > 0 ? ['Other'] : []),
+    ]);
+    setOtherComorbidityText(customList.join(', '));
 
     const phMap = {};
     (full.photos || []).forEach((p, idx) => {
@@ -422,7 +445,7 @@ export default function FieldCollectorPortal() {
                   onChange={(e) => setIsFollowup(e.target.checked)}
                   className="rounded text-blue-600"
                 />
-                <span>1-Month Follow-Up Visit</span>
+                <span>Follow-up Visit</span>
               </label>
             </div>
 
@@ -605,7 +628,19 @@ export default function FieldCollectorPortal() {
                     </button>
                   );
                 })}
-              </div>
+                </div>
+              {comorbidities.includes('Other') && (
+                <div className="mt-2.5">
+                  <input
+                    type="text"
+                    value={otherComorbidityText}
+                    disabled={Boolean(submissionId) && !editingSubId}
+                    onChange={(e) => setOtherComorbidityText(e.target.value)}
+                    placeholder="Write custom / other comorbidities (comma-separated, e.g. Thyroid, Asthma)..."
+                    className="w-full px-3 py-2 rounded-lg bg-[#0C152E] border border-blue-600/50 text-xs text-white placeholder-slate-500"
+                  />
+                </div>
+              )}
             </div>
           </div>
 

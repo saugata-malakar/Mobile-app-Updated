@@ -47,6 +47,7 @@ function mapApiUser(raw: any): UserProfile {
       ? (String(raw.worker_type).toUpperCase() as WorkerType)
       : undefined,
     district: raw?.district || undefined,
+    hubName: raw?.hub_name || raw?.hubName || 'Midnapore Apex Hub',
     specialization: raw?.specialization || undefined,
     assignedModeratorId: raw?.assigned_moderator_id || undefined,
     assignedModeratorName: raw?.assigned_moderator_name || undefined,
@@ -170,7 +171,7 @@ export function getHomeParamsForRole(user: UserProfile): any {
           'Longitudinal wound journey, clinical prescriptions & teleconsultation.',
         icon: '🩹',
         mrnOrId: user.workerId || user.userId,
-        facility: user.district || 'Kharagpur Rural · Paschim Medinipur',
+        facility: user.hubName || user.district || 'Midnapore Apex Hub',
       },
     };
   }
@@ -205,6 +206,7 @@ export interface RegisterV4Params {
   role: AppRole;
   workerType?: WorkerType;
   district?: string;
+  hubName?: string;
   specialization?: string;
   assignedModeratorId?: string;
 }
@@ -282,11 +284,14 @@ export async function registerUserV4(
   if (params.workerId?.trim()) {
     payload.worker_id = params.workerId.trim();
   }
+  if (params.hubName?.trim()) {
+    payload.hub_name = params.hubName.trim();
+  }
+  if (params.district?.trim()) {
+    payload.district = params.district.trim();
+  }
   if (params.role === 'field_worker') {
     payload.worker_type = params.workerType || 'ASHA';
-    if (params.district?.trim()) {
-      payload.district = params.district.trim();
-    }
     if (params.assignedModeratorId?.trim()) {
       payload.assigned_moderator_id = params.assignedModeratorId.trim();
     }

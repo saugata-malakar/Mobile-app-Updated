@@ -17,6 +17,7 @@ export interface UserProfile {
   role: AppRole;
   workerType?: WorkerType;
   district?: string;
+  hubName?: string;
   specialization?: string;
   assignedModeratorId?: string;
   assignedModeratorName?: string;

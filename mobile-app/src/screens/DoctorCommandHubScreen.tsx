@@ -290,9 +290,11 @@ export default function DoctorCommandHubScreen() {
           <TouchableOpacity
             style={styles.roleTag}
             onPress={() => navigation.navigate('PortalLogin')}>
-            <Text style={styles.roleTagText}>Ramesh Chandra Sen</Text>
+            <Text style={styles.roleTagText}>{profile.name || 'Clinical User'}</Text>
           </TouchableOpacity>
-          <Text style={styles.topFacilityText}>| Midnapore Apex Hub · Node #01</Text>
+          <Text style={styles.topFacilityText}>
+            | {profile.facility || 'Midnapore Apex Hub'}
+          </Text>
         </View>
 
         <View style={styles.topHeaderRight}>

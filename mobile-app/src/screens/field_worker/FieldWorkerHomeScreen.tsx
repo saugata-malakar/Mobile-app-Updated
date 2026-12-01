@@ -225,7 +225,7 @@ export default function FieldWorkerHomeScreen({navigation}: Props) {
             onPress={() => setFollowupModalOpen(true)}>
             <Text style={styles.actionIcon}>🔄</Text>
             <Text style={styles.actionTitle}>Follow-up Record</Text>
-            <Text style={styles.actionSub}>Same patient, 1-month visit</Text>
+            <Text style={styles.actionSub}>Follow-up visit by Patient ID</Text>
           </TouchableOpacity>
         </View>
 
@@ -336,7 +336,7 @@ export default function FieldWorkerHomeScreen({navigation}: Props) {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Follow-up Visit</Text>
             <Text style={styles.modalSub}>
-              Enter the same Patient ID for the 1-month follow-up visit.
+              Enter the same Patient ID for the follow-up visit.
             </Text>
             <TextInput
               value={followupPatientId}

@@ -160,6 +160,7 @@ class WorkflowRegisterPayload(BaseModel):
     worker_id: Optional[str] = None
     worker_type: Optional[str] = None
     district: Optional[str] = None
+    hub_name: Optional[str] = None
     specialization: Optional[str] = None
     assigned_moderator_id: Optional[str] = None
     password: str
@@ -249,10 +250,24 @@ class ModeratorRejectPayload(BaseModel):
     reason: str
 
 
+class ModeratorRevertPayload(BaseModel):
+    reason: Optional[str] = None
+
+
+class AdminManualPaymentPayload(BaseModel):
+    user_id: str
+    role: Optional[str] = None
+    amount: float
+    submission_id: Optional[str] = None
+    description: Optional[str] = None
+    status: str = "credited"
+
+
 class AdminUserPatchPayload(BaseModel):
     status: Optional[str] = None
     role: Optional[str] = None
     district: Optional[str] = None
+    hub_name: Optional[str] = None
     worker_type: Optional[str] = None
     assigned_moderator_id: Optional[str] = None
 
@@ -311,6 +326,7 @@ def create_workflow_router(
                     role TEXT,
                     worker_type TEXT,
                     district TEXT,
+                    hub_name TEXT,
                     specialization TEXT,
                     assigned_moderator_id TEXT,
                     assigned_moderator_name TEXT,
@@ -416,7 +432,7 @@ def create_workflow_router(
 
             # Safe migrations for pre-existing DBs
             user_cols = {r[1] for r in c.execute("PRAGMA table_info(app_users)").fetchall()}
-            for col in ("assigned_moderator_id", "assigned_moderator_name"):
+            for col in ("assigned_moderator_id", "assigned_moderator_name", "hub_name"):
                 if col not in user_cols:
                     c.execute(f"ALTER TABLE app_users ADD COLUMN {col} TEXT")
 
@@ -547,6 +563,7 @@ def create_workflow_router(
             "role": row["role"],
             "worker_type": row["worker_type"],
             "district": row["district"],
+            "hub_name": (row["hub_name"] if "hub_name" in keys else None) or "Midnapore Apex Hub",
             "specialization": row["specialization"],
             "assigned_moderator_id": row["assigned_moderator_id"] if "assigned_moderator_id" in keys else None,
             "assigned_moderator_name": row["assigned_moderator_name"] if "assigned_moderator_name" in keys else None,
@@ -600,6 +617,7 @@ def create_workflow_router(
         role: str,
         amount: float,
         description: str,
+        payment_status: str = "pending_credit",
     ) -> dict:
         now_iso = datetime.utcnow().isoformat()
         payment_id = f"PAY_{uuid.uuid4().hex[:10].upper()}"
@@ -616,9 +634,9 @@ def create_workflow_router(
                 INSERT INTO workflow_payments (
                     payment_id, submission_id, user_id, user_name, role,
                     amount, description, status, created_at, paid_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'credited', ?, NULL)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
                 """,
-                (payment_id, submission_id, user_id, user_name, role, amount, description, now_iso),
+                (payment_id, submission_id, user_id, user_name, role, amount, description, payment_status, now_iso),
             )
             return {
                 "payment_id": payment_id,
@@ -628,7 +646,7 @@ def create_workflow_router(
                 "role": role,
                 "amount": amount,
                 "description": description,
-                "status": "credited",
+                "status": payment_status,
                 "created_at": now_iso,
                 "paid_at": None,
             }
@@ -836,13 +854,14 @@ def create_workflow_router(
                 """
                 INSERT INTO app_users (
                     user_id, email, phone, username, worker_id, password_hash,
-                    full_name, role, worker_type, district, specialization,
+                    full_name, role, worker_type, district, hub_name, specialization,
                     assigned_moderator_id, assigned_moderator_name, status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
                 """,
                 (
                     user_id, email, phone, username, worker_id, pw_hash,
                     full_name, role, worker_type, _clean_str(payload.district),
+                    _clean_str(payload.hub_name) or "Midnapore Apex Hub",
                     _clean_str(payload.specialization),
                     assigned_mod_id, assigned_mod_name, now_iso,
                 ),
@@ -1820,6 +1839,53 @@ def create_workflow_router(
         _execute_all(_reject)
         return _fetch_submission_full(submission_id)
 
+    @router.post("/api/v1/moderator/{submission_id}/revert")
+    def moderator_revert_approval(
+        submission_id: str,
+        payload: Optional[ModeratorRevertPayload] = Body(default=None),
+        authorization: Optional[str] = Header(default=None),
+    ):
+        mod = _require_user(authorization, allowed_roles={"moderator", "admin"})
+        sub = _fetch_submission_full(submission_id)
+        if not sub:
+            raise HTTPException(status_code=404, detail="Submission not found")
+        if mod["role"] == "moderator":
+            owner_mod = sub.get("assigned_moderator_id")
+            if owner_mod and owner_mod.lower() != mod["user_id"].lower():
+                raise HTTPException(
+                    status_code=403,
+                    detail="This submission belongs to a field worker assigned to another moderator",
+                )
+        if sub["status"] != "moderator_approved":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Only 'moderator_approved' records can be reverted (currently '{sub['status']}').",
+            )
+
+        now_iso = datetime.utcnow().isoformat()
+        note = _clean_str(payload.reason if payload else None) or "Approval cancelled/reverted by moderator"
+
+        def _revert(conn: sqlite3.Connection):
+            conn.execute(
+                """
+                UPDATE workflow_submissions
+                SET status = 'ai_reviewed',
+                    moderator_decision = 'reverted',
+                    moderator_note = ?,
+                    moderator_reviewed_at = ?,
+                    updated_at = ?
+                WHERE submission_id = ?
+                """,
+                (note, now_iso, now_iso, submission_id),
+            )
+            conn.execute(
+                "DELETE FROM workflow_payments WHERE submission_id = ? AND role = 'moderator' AND status != 'paid'",
+                (submission_id,),
+            )
+
+        _execute_all(_revert)
+        return _fetch_submission_full(submission_id)
+
     @router.get("/api/v1/moderator/edit-requests")
     def moderator_edit_requests(
         status_filter: str = Query(default="pending", alias="status"),
@@ -2018,14 +2084,16 @@ def create_workflow_router(
         finally:
             conn.close()
 
-        total_earned = sum(float(r["amount"]) for r in rows)
+        total_pending_credit = sum(float(r["amount"]) for r in rows if r["status"] == "pending_credit")
         total_paid = sum(float(r["amount"]) for r in rows if r["status"] == "paid")
         total_credited = sum(float(r["amount"]) for r in rows if r["status"] == "credited")
+        total_earned = total_credited + total_paid
         return {
             "payments": rows,
             "total_earned": total_earned,
             "total_paid": total_paid,
             "total_credited": total_credited,
+            "total_pending_credit": total_pending_credit,
         }
 
     # ── 6. Admin Endpoints ────────────────────────────────────────────────────
@@ -2133,6 +2201,9 @@ def create_workflow_router(
         if payload.district is not None:
             updates.append("district = ?")
             params.append(_clean_str(payload.district))
+        if payload.hub_name is not None:
+            updates.append("hub_name = ?")
+            params.append(_clean_str(payload.hub_name))
         if payload.worker_type is not None:
             updates.append("worker_type = ?")
             params.append(_clean_str(payload.worker_type))
@@ -2309,6 +2380,78 @@ def create_workflow_router(
             "payments": rows,
             "total_amount": sum(float(r["amount"]) for r in rows),
         }
+
+    @router.post("/api/v1/admin/payments/{payment_id}/credit")
+    def admin_credit_payment(
+        payment_id: str,
+        authorization: Optional[str] = Header(default=None),
+    ):
+        _require_user(authorization, allowed_roles={"admin"})
+
+        def _credit(conn: sqlite3.Connection):
+            row = conn.execute("SELECT * FROM workflow_payments WHERE payment_id = ?", (payment_id,)).fetchone()
+            if not row:
+                return None
+            if row["status"] != "paid":
+                conn.execute(
+                    "UPDATE workflow_payments SET status = 'credited' WHERE payment_id = ?",
+                    (payment_id,),
+                )
+            updated = conn.execute("SELECT * FROM workflow_payments WHERE payment_id = ?", (payment_id,)).fetchone()
+            return dict(updated) if updated else None
+
+        updated = _execute_all(_credit)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Payment not found")
+        return {"payment": updated}
+
+    @router.post("/api/v1/admin/payments/manual")
+    def admin_create_manual_payment(
+        payload: AdminManualPaymentPayload,
+        authorization: Optional[str] = Header(default=None),
+    ):
+        _require_user(authorization, allowed_roles={"admin"})
+        uid_clean = _clean_str(payload.user_id)
+        if not uid_clean:
+            raise HTTPException(status_code=400, detail="user_id is required")
+        if payload.amount <= 0:
+            raise HTTPException(status_code=400, detail="amount must be positive")
+        conn = _connect(_primary_db())
+        try:
+            u = conn.execute(
+                "SELECT user_id, full_name, role FROM app_users WHERE LOWER(user_id) = LOWER(?) LIMIT 1",
+                (uid_clean,),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not u:
+            raise HTTPException(status_code=404, detail="Recipient user not found")
+
+        st = (payload.status or "credited").strip().lower()
+        if st not in ("credited", "pending_credit", "paid"):
+            st = "credited"
+        now_iso = datetime.utcnow().isoformat()
+        payment_id = f"PAY_{uuid.uuid4().hex[:10].upper()}"
+        sub_id = _clean_str(payload.submission_id) or f"MANUAL_{uuid.uuid4().hex[:6].upper()}"
+        desc = _clean_str(payload.description) or "Manual Payout Credited by Admin"
+        role_val = _clean_str(payload.role) or u["role"]
+        paid_at = now_iso if st == "paid" else None
+
+        def _ins(conn: sqlite3.Connection):
+            conn.execute(
+                """
+                INSERT INTO workflow_payments (
+                    payment_id, submission_id, user_id, user_name, role,
+                    amount, description, status, created_at, paid_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (payment_id, sub_id, u["user_id"], u["full_name"], role_val, float(payload.amount), desc, st, now_iso, paid_at),
+            )
+            row = conn.execute("SELECT * FROM workflow_payments WHERE payment_id = ?", (payment_id,)).fetchone()
+            return dict(row)
+
+        created = _execute_all(_ins)
+        return {"payment": created}
 
     @router.post("/api/v1/admin/payments/{payment_id}/mark-paid")
     def admin_mark_payment_paid(

@@ -144,6 +144,16 @@ export const PHOTO_PROTOCOL_STEPS = [
   },
 ];
 
+export const HUB_OPTIONS = [
+  'Midnapore Apex Hub (MMCH)',
+  'IIT Kharagpur — BC Roy Technology Hospital',
+  'Kharagpur Sub-Divisional Hospital',
+  'Bankura Sammilani Medical College',
+  'Jhargram Super Specialty Hospital',
+  'Tamluk District Hospital',
+  'Other',
+];
+
 export const COMORBIDITY_OPTIONS = [
   'Type 2 Diabetes',
   'Type 1 Diabetes',
@@ -152,6 +162,7 @@ export const COMORBIDITY_OPTIONS = [
   'Heart Disease',
   'Neuropathy',
   'Peripheral Artery Disease',
+  'Other',
   'None',
 ];
 

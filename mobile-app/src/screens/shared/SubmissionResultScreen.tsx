@@ -45,13 +45,13 @@ export default function SubmissionResultScreen({navigation, route}: Props) {
       sub?.ai_rejection_reason ||
       'One or more photos did not pass the AI quality check. Please retake with good lighting and a reference coin.';
   } else if (role === 'doctor') {
-    headline = '✅ Submission Accepted — ₹80 credited to your account';
+    headline = '✅ Submission Accepted — Payout Logged (Pending Admin Credit)';
     detail =
-      'AI quality check passed. ₹80 has been credited to your doctor account (plus ₹20 helper share). Follow-up is recommended in 1 month using the same Patient ID.';
+      'AI quality check passed. Your submission is accepted and logged for manual incentive crediting by Admin. Use the same Patient ID for follow-up visits.';
   } else {
     headline = '✅ Submission Received — Under moderator review';
     detail =
-      'AI quality check passed! Your record is now in the Moderator queue. After moderator approval and doctor clinical note, ₹50 will be credited to your account.';
+      'AI quality check passed! Your record is now in the Moderator queue. After moderator approval, doctor clinical note, and Admin verification, incentive is credited to your account.';
   }
 
   const goHome = () => {
@@ -74,7 +74,7 @@ export default function SubmissionResultScreen({navigation, route}: Props) {
 
         {sub?.patient_id ? (
           <View style={styles.idBox}>
-            <Text style={styles.idLabel}>Patient ID (save for 1-month follow-up)</Text>
+            <Text style={styles.idLabel}>Patient ID (save for follow-up)</Text>
             <Text style={styles.idVal}>{sub.patient_id}</Text>
           </View>
         ) : null}

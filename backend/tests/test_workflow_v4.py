@@ -238,9 +238,24 @@ def test_doctor_direct_workflow_and_payments(client):
     amounts = {p["role"]: p["amount"] for p in body["payments"]}
     assert amounts["doctor"] == 80.0
     assert amounts["doctor_helper"] == 20.0
+    pays = body["payments"]
+    assert all(p["status"] == "pending_credit" for p in pays)
 
+    # Admin must manually credit before Practitioner sees it as credited
     pay = client.get("/api/v1/payments/my", headers=_auth(doc_tok)).json()
-    assert pay["total_earned"] == 80.0
+    assert pay["total_pending_credit"] == 80.0
+    assert pay["total_credited"] == 0.0
+    assert pay["total_earned"] == 0.0
+
+    adm_tok = client.post("/api/v1/auth/login", json={"identifier": "raj@admin.in", "password": "pass1234"}).json()["data"]["token"]
+    doc_pay_id = next(p["payment_id"] for p in pays if p["role"] == "doctor")
+    cred_res = client.post(f"/api/v1/admin/payments/{doc_pay_id}/credit", headers=_auth(adm_tok))
+    assert cred_res.status_code == 200
+    assert cred_res.json()["payment"]["status"] == "credited"
+
+    pay_after = client.get("/api/v1/payments/my", headers=_auth(doc_tok)).json()
+    assert pay_after["total_credited"] == 80.0
+    assert pay_after["total_earned"] == 80.0
 
 
 def test_asha_moderator_doctor_and_admin_workflow(client):
@@ -317,6 +332,24 @@ def test_asha_moderator_doctor_and_admin_workflow(client):
     assert ma.status_code == 200
     assert ma.json()["status"] == "moderator_approved"
 
+    # Moderator can cancel/revert accidental approval back to pending review
+    rev = client.post(
+        f"/api/v1/moderator/{sid}/revert",
+        json={"reason": "Accepted by mistake, re-checking coin"},
+        headers=_auth(mod_tok),
+    )
+    assert rev.status_code == 200
+    assert rev.json()["status"] == "ai_reviewed"
+
+    # Re-approve cleanly
+    ma2 = client.post(
+        f"/api/v1/moderator/{sid}/approve",
+        json={"note": "Verified on second check"},
+        headers=_auth(mod_tok),
+    )
+    assert ma2.status_code == 200
+    assert ma2.json()["status"] == "moderator_approved"
+
     dq = client.get("/api/v1/doctor/queue", headers=_auth(doc_tok))
     assert dq.status_code == 200
     assert any(x["submission_id"] == sid for x in dq.json()["queue"])
@@ -334,9 +367,17 @@ def test_asha_moderator_doctor_and_admin_workflow(client):
     assert dv.status_code == 200
     assert dv.json()["status"] == "accepted"
 
-    assert client.get("/api/v1/payments/my", headers=_auth(asha_tok)).json()["total_earned"] == 50.0
-    assert client.get("/api/v1/payments/my", headers=_auth(mod_tok)).json()["total_earned"] == 20.0
-    assert client.get("/api/v1/payments/my", headers=_auth(doc_tok)).json()["total_earned"] == 30.0
+    assert client.get("/api/v1/payments/my", headers=_auth(asha_tok)).json()["total_pending_credit"] == 50.0
+    assert client.get("/api/v1/payments/my", headers=_auth(mod_tok)).json()["total_pending_credit"] == 20.0
+    assert client.get("/api/v1/payments/my", headers=_auth(doc_tok)).json()["total_pending_credit"] == 30.0
+
+    # Admin manually credits ASHA payout
+    all_pays = client.get("/api/v1/admin/payments", headers=_auth(adm_tok)).json()["payments"]
+    asha_pay = next(p for p in all_pays if p["submission_id"] == sid and p["role"] == "field_worker")
+    cred_asha = client.post(f"/api/v1/admin/payments/{asha_pay['payment_id']}/credit", headers=_auth(adm_tok))
+    assert cred_asha.status_code == 200
+    assert cred_asha.json()["payment"]["status"] == "credited"
+    assert client.get("/api/v1/payments/my", headers=_auth(asha_tok)).json()["total_credited"] == 50.0
 
     stats = client.get("/api/v1/admin/stats", headers=_auth(adm_tok)).json()
     assert stats["accepted_count"] == 2

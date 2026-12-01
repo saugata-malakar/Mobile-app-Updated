@@ -21,6 +21,7 @@ import {
   getSubmissionDetail,
   rejectModeratorSubmission,
   resolvePhotoUri,
+  revertModeratorApproval,
 } from '../../services/v4WorkflowService';
 import {V4_COLORS} from '../../theme/v4Theme';
 
@@ -59,11 +60,30 @@ export default function ModeratorReviewScreen({navigation, route}: Props) {
       await approveModeratorSubmission(sub.submission_id, 'Approved by moderator');
       Alert.alert(
         'Approved ✓',
-        '₹20 credited to your account. Record forwarded to Doctor validation queue.',
+        'Forwarded to Doctor validation queue (incentive pending Admin manual credit).',
         [{text: 'OK', onPress: () => navigation.goBack()}],
       );
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Could not approve submission.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevert = async () => {
+    setBusy(true);
+    try {
+      await revertModeratorApproval(
+        sub.submission_id,
+        'Approval cancelled/reverted by moderator for re-verification.',
+      );
+      Alert.alert(
+        'Approval Reverted ↩️',
+        'Submission sent back to Pending Review queue.',
+        [{text: 'OK', onPress: () => navigation.goBack()}],
+      );
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Could not revert approval.');
     } finally {
       setBusy(false);
     }
@@ -250,11 +270,30 @@ export default function ModeratorReviewScreen({navigation, route}: Props) {
                 {busy ? (
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.btnText}>Approve (₹20) ✓</Text>
+                  <Text style={styles.btnText}>Approve ✓</Text>
                 )}
               </TouchableOpacity>
             </View>
           </>
+        )}
+
+        {sub.status === 'moderator_approved' && (
+          <View style={styles.card}>
+            <Text style={styles.cardHeading}>Accepted — Cancel / Revert Option</Text>
+            <Text style={[styles.line, {marginBottom: 10}]}>
+              Accepted by mistake? Revert this submission back to Pending Review before Doctor validation.
+            </Text>
+            <TouchableOpacity
+              disabled={busy}
+              style={[styles.actionBtn, {backgroundColor: '#D97706'}]}
+              onPress={handleRevert}>
+              {busy ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.btnText}>↩️ Cancel / Revert Approval</Text>
+              )}
+            </TouchableOpacity>
+          </View>
         )}
       </ScrollView>
 

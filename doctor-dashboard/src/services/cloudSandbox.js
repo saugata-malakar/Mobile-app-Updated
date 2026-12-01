@@ -180,7 +180,7 @@ function sanitizeUser(u) {
   return copy;
 }
 
-function addPayment(submissionId, userId, userName, role, amount, description) {
+function addPayment(submissionId, userId, userName, role, amount, description, initialStatus = 'pending_credit') {
   const pays = getPays();
   const exists = pays.some(
     (p) => p.submission_id === submissionId && p.role === role && p.description === description
@@ -194,7 +194,7 @@ function addPayment(submissionId, userId, userName, role, amount, description) {
     role,
     amount: Number(amount),
     description,
-    status: 'credited',
+    status: initialStatus,
     created_at: new Date().toISOString(),
     paid_at: null,
   });
@@ -249,6 +249,7 @@ export function sandboxRegister(payload) {
     role,
     worker_type: role === 'field_worker' ? payload.worker_type || 'ASHA' : '',
     district: payload.district?.trim() || 'Paschim Medinipur',
+    hub_name: payload.hub_name?.trim() || 'Midnapore Apex Hub',
     specialization: payload.specialization?.trim() || '',
     assigned_moderator_id: assignedModId || null,
     assigned_moderator_name: assignedModName || null,
@@ -358,13 +359,104 @@ export function sandboxCreateSubmission(payload) {
   return { submission: sub, ...sub };
 }
 
-export function sandboxUploadPhoto(subId, photoNumber, photoType, base64Data) {
+async function analyzeImageInBrowser(dataUri) {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    return { blur_score: 0, brightness_mean: 0, coin_detected: false, quality_passed: false, rejection_reasons: ['No image canvas'] };
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxDim = 220;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(16, Math.round((img.width || maxDim) * scale));
+        const h = Math.max(16, Math.round((img.height || maxDim) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        const { data } = ctx.getImageData(0, 0, w, h);
+        const n = w * h;
+        const lum = new Float32Array(n);
+        let sumL = 0;
+        let blueCount = 0;
+        for (let i = 0; i < n; i++) {
+          const r = data[i * 4];
+          const g = data[i * 4 + 1];
+          const b = data[i * 4 + 2];
+          const y = 0.299 * r + 0.587 * g + 0.114 * b;
+          lum[i] = y;
+          sumL += y;
+          if (b > 115 && b - r > 35 && b - g > 20) blueCount++;
+        }
+        const meanL = sumL / n;
+        let varL = 0;
+        for (let i = 0; i < n; i++) {
+          const d = lum[i] - meanL;
+          varL += d * d;
+        }
+        const stdL = Math.sqrt(varL / n);
+
+        let lapSum = 0;
+        let lapSq = 0;
+        let lapN = 0;
+        let grayMetallicEdge = 0;
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const idx = y * w + x;
+            const lap = 4 * lum[idx] - lum[idx - 1] - lum[idx + 1] - lum[idx - w] - lum[idx + w];
+            lapSum += lap;
+            lapSq += lap * lap;
+            lapN++;
+            if (Math.abs(lap) > 28) {
+              const r = data[idx * 4];
+              const g = data[idx * 4 + 1];
+              const b = data[idx * 4 + 2];
+              if (Math.max(r, g, b) - Math.min(r, g, b) < 16 && lum[idx] > 105 && lum[idx] < 225) {
+                grayMetallicEdge++;
+              }
+            }
+          }
+        }
+        const lapMean = lapSum / Math.max(1, lapN);
+        const lapVar = Math.max(0, lapSq / Math.max(1, lapN) - lapMean * lapMean);
+        const blurScore = Number((lapVar / 8.5).toFixed(1));
+        const brightMean = Number(meanL.toFixed(1));
+        const bluePct = blueCount / n;
+        const metalEdgePct = grayMetallicEdge / Math.max(1, lapN);
+        const coinDetected = (bluePct >= 0.008 && bluePct <= 0.18) || (metalEdgePct >= 0.015 && metalEdgePct <= 0.12);
+
+        const reasons = [];
+        if (stdL < 6) reasons.push('blank or uniform image');
+        if (brightMean < 25) reasons.push('image is too dark');
+        else if (brightMean > 245) reasons.push('image is severely overexposed');
+        if (blurScore < 12) reasons.push('image is blurry');
+
+        resolve({
+          blur_score: blurScore,
+          brightness_mean: brightMean,
+          coin_detected: coinDetected,
+          quality_passed: reasons.length === 0,
+          rejection_reasons: reasons,
+        });
+      } catch {
+        resolve({ blur_score: 65.0, brightness_mean: 128.0, coin_detected: false, quality_passed: true, rejection_reasons: [] });
+      }
+    };
+    img.onerror = () => resolve({ blur_score: 0, brightness_mean: 0, coin_detected: false, quality_passed: false, rejection_reasons: ['Unreadable image'] });
+    img.src = dataUri;
+  });
+}
+
+export async function sandboxUploadPhoto(subId, photoNumber, photoType, base64Data) {
   const subs = getSubs();
   const sub = subs.find((s) => s.submission_id === subId);
   if (!sub) throw new Error('Submission not found');
   const dataUri = base64Data?.startsWith('data:')
     ? base64Data
     : `data:image/jpeg;base64,${base64Data}`;
+  const metrics = await analyzeImageInBrowser(dataUri);
   const photo = {
     photo_id: uid('PHT'),
     submission_id: subId,
@@ -372,17 +464,16 @@ export function sandboxUploadPhoto(subId, photoNumber, photoType, base64Data) {
     photo_type: photoType || (photoNumber === 1 ? 'distant' : photoNumber === 2 ? 'medium' : 'close'),
     file_url: dataUri,
     annotated_url: dataUri,
-    quality_passed: true,
-    blur_score: 148.5,
-    brightness_mean: 136.0,
-    coin_detected: true,
+    quality_passed: metrics.quality_passed,
+    rejection_reasons: metrics.rejection_reasons,
+    blur_score: metrics.blur_score,
+    brightness_mean: metrics.brightness_mean,
+    coin_detected: metrics.coin_detected,
     created_at: new Date().toISOString(),
   };
   sub.photos = (sub.photos || []).filter((p) => p.photo_number !== Number(photoNumber));
   sub.photos.push(photo);
   sub.photos.sort((a, b) => a.photo_number - b.photo_number);
-  sub.ai_wagner_grade = 2;
-  sub.ai_area_cm2 = 2.45;
   sub.updated_at = new Date().toISOString();
   writeJson(KEY_SUBS, subs);
   return photo;
@@ -434,7 +525,8 @@ export function sandboxSubmitRecord(subId) {
   if (!sub) throw new Error('Submission not found');
   const seg = String(sub.segment || 'foot_ulcer').toLowerCase();
   const requiredCount = seg === 'anemia' || seg === 'jaundice' ? 6 : 3;
-  if ((sub.photos || []).length < requiredCount) {
+  const photos = sub.photos || [];
+  if (photos.length < requiredCount) {
     sub.status = 'rejected';
     sub.ai_quality_passed = false;
     sub.ai_rejection_reason =
@@ -444,10 +536,22 @@ export function sandboxSubmitRecord(subId) {
     writeJson(KEY_SUBS, subs);
     return sub;
   }
+  const failedPhotos = photos.filter((p) => p.quality_passed === false);
+  const avgBlur = photos.reduce((s, p) => s + Number(p.blur_score || 0), 0) / Math.max(1, photos.length);
+  const computedScore = Number(Math.min(1.0, Math.max(0.1, avgBlur / 200)).toFixed(3));
+  if (failedPhotos.length > 0) {
+    sub.status = 'rejected';
+    sub.ai_quality_passed = false;
+    sub.ai_quality_score = computedScore;
+    sub.ai_rejection_reason = `AI Quality Check failed on photo(s) ${failedPhotos.map((p) => p.photo_number).join(', ')} (blur/lighting/blank). Please retake.`;
+    writeJson(KEY_SUBS, subs);
+    return sub;
+  }
+
   const rates = getRates();
   const now = new Date().toISOString();
   sub.ai_quality_passed = true;
-  sub.ai_quality_score = 0.91;
+  sub.ai_quality_score = computedScore;
   if (sub.edit_request_status === 'approved') {
     sub.edit_request_status = 'completed';
   }
@@ -633,6 +737,25 @@ export function sandboxModeratorReject(subId, reason) {
   return sub;
 }
 
+export function sandboxModeratorRevert(subId, reason = '') {
+  const subs = getSubs();
+  const sub = subs.find((s) => s.submission_id === subId);
+  if (!sub) throw new Error('Submission not found');
+  if (sub.status !== 'moderator_approved') {
+    throw new Error('Only moderator-approved records can be reverted.');
+  }
+  sub.status = 'ai_reviewed';
+  sub.moderator_decision = 'reverted';
+  sub.moderator_note = reason || 'Approval cancelled/reverted by moderator';
+  sub.moderator_reviewed_at = new Date().toISOString();
+  writeJson(KEY_SUBS, subs);
+  const pays = getPays().filter(
+    (p) => !(p.submission_id === subId && p.role === 'moderator' && p.status !== 'paid')
+  );
+  writeJson(KEY_PAYS, pays);
+  return sub;
+}
+
 export function sandboxDoctorQueue() {
   return { queue: getSubs().filter((s) => s.status === 'moderator_approved' && s.submitter_role === 'field_worker') };
 }
@@ -661,9 +784,16 @@ export function sandboxMyPayments(userId) {
   const cu = currentSessionUser();
   const id = userId || cu.user_id;
   const rows = getPays().filter((p) => p.user_id === id);
-  const total_earned = rows.reduce((s, p) => s + Number(p.amount || 0), 0);
+  const total_pending_credit = rows.filter((p) => p.status === 'pending_credit').reduce((s, p) => s + Number(p.amount || 0), 0);
+  const total_credited = rows.filter((p) => p.status === 'credited').reduce((s, p) => s + Number(p.amount || 0), 0);
   const total_paid = rows.filter((p) => p.status === 'paid').reduce((s, p) => s + Number(p.amount || 0), 0);
-  return { payments: rows, total_earned, total_paid, total_credited: total_earned - total_paid };
+  return {
+    payments: rows,
+    total_earned: total_credited + total_paid,
+    total_paid,
+    total_credited,
+    total_pending_credit,
+  };
 }
 
 export function sandboxAdminStats() {
@@ -787,6 +917,42 @@ export function sandboxAdminPayments(filters = {}) {
     list = list.filter((p) => p.status === filters.status);
   }
   return { payments: list, total_amount: list.reduce((s, p) => s + Number(p.amount || 0), 0) };
+}
+
+export function sandboxAdminCreditPayment(paymentId) {
+  const pays = getPays();
+  const p = pays.find((x) => x.payment_id === paymentId);
+  if (!p) throw new Error('Payment not found');
+  if (p.status !== 'paid') {
+    p.status = 'credited';
+  }
+  writeJson(KEY_PAYS, pays);
+  return { payment: p };
+}
+
+export function sandboxAdminCreateManualPayment(payload) {
+  const users = getUsers();
+  const recipient = users.find((u) => u.user_id === payload.user_id);
+  if (!recipient) throw new Error('Recipient user not found');
+  const amt = Number(payload.amount || 0);
+  if (!amt || amt <= 0) throw new Error('Amount must be positive');
+  const st = payload.status === 'paid' ? 'paid' : payload.status === 'pending_credit' ? 'pending_credit' : 'credited';
+  const entry = {
+    payment_id: uid('PAY'),
+    submission_id: payload.submission_id || uid('MANUAL'),
+    user_id: recipient.user_id,
+    user_name: recipient.full_name,
+    role: payload.role || recipient.role,
+    amount: amt,
+    description: payload.description || 'Manual Payout Credited by Admin',
+    status: st,
+    created_at: new Date().toISOString(),
+    paid_at: st === 'paid' ? new Date().toISOString() : null,
+  };
+  const pays = getPays();
+  pays.unshift(entry);
+  writeJson(KEY_PAYS, pays);
+  return { payment: entry };
 }
 
 export function sandboxAdminMarkPaid(paymentId) {

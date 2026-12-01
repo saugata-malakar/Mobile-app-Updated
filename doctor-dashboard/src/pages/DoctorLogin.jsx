@@ -10,6 +10,7 @@ import {
   registerUser,
   setApiBaseUrl,
 } from '../services/api';
+import { HUB_OPTIONS } from '../utils/workflowUtils';
 
 const ROLES = [
   {
@@ -118,6 +119,8 @@ export default function DoctorLogin() {
   const [workerType, setWorkerType] = useState('ASHA');
   const [district, setDistrict] = useState('Paschim Medinipur');
   const [specialization, setSpecialization] = useState('Diabetology & Vascular Wound Care');
+  const [hubOption, setHubOption] = useState(HUB_OPTIONS[0]);
+  const [customHubName, setCustomHubName] = useState('');
   const [moderators, setModerators] = useState([]);
   const [assignedModeratorId, setAssignedModeratorId] = useState('');
 
@@ -272,6 +275,8 @@ export default function DoctorLogin() {
         role: selectedRole.id,
         worker_type: selectedRole.id === 'field_worker' ? workerType : undefined,
         district: selectedRole.id === 'field_worker' ? district.trim() : undefined,
+        hub_name:
+          (hubOption === 'Other' ? customHubName.trim() : hubOption) || 'Midnapore Apex Hub',
         assigned_moderator_id:
           selectedRole.id === 'field_worker' ? assignedModeratorId || undefined : undefined,
         specialization: selectedRole.id === 'doctor' ? specialization.trim() : undefined,
@@ -617,6 +622,33 @@ export default function DoctorLogin() {
                     placeholder="+91 98310 XXXXX"
                     className="w-full px-3.5 py-2.5 bg-[#0C152E] border border-[#253966] text-white rounded-lg placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500 text-xs"
                   />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5">
+                    Hospital / Health Hub Center *
+                  </label>
+                  <select
+                    value={hubOption}
+                    onChange={(e) => setHubOption(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-[#0C152E] border border-[#253966] text-white rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 text-xs"
+                  >
+                    {HUB_OPTIONS.map((hub) => (
+                      <option key={hub} value={hub}>
+                        {hub}
+                      </option>
+                    ))}
+                  </select>
+                  {hubOption === 'Other' && (
+                    <input
+                      type="text"
+                      value={customHubName}
+                      onChange={(e) => setCustomHubName(e.target.value)}
+                      placeholder="Write your Hospital / Sub-centre / Hub name..."
+                      required
+                      className="mt-2 w-full px-3.5 py-2.5 bg-[#0C152E] border border-[#253966] text-white rounded-lg placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500 text-xs"
+                    />
+                  )}
                 </div>
 
                 {selectedRole.id === 'field_worker' && (

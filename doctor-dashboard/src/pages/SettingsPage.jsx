@@ -42,17 +42,22 @@ export default function SettingsPage() {
   const [saved, setSaved] = useState(false);
 
   const [payments, setPayments] = useState([]);
-  const [totals, setTotals] = useState({ total_earned: 0, total_paid: 0, pending: 0 });
+  const [totals, setTotals] = useState({ total_earned: 0, total_paid: 0, pending: 0, pending_credit: 0 });
 
   useEffect(() => {
     fetchMyPayments(user?.user_id)
       .then((res) => {
         const list = normalizeArray(res, ['payments', 'items']);
         setPayments(list);
-        const total = res?.total_earned ?? list.reduce((s, p) => s + Number(p.amount || 0), 0);
+        const total =
+          res?.total_earned ??
+          list.filter((p) => p.status === 'credited' || p.status === 'paid').reduce((s, p) => s + Number(p.amount || 0), 0);
         const paid =
           res?.total_paid ?? list.filter((p) => p.status === 'paid').reduce((s, p) => s + Number(p.amount || 0), 0);
-        setTotals({ total_earned: total, total_paid: paid, pending: total - paid });
+        const pendingCredit =
+          res?.total_pending_credit ??
+          list.filter((p) => p.status === 'pending_credit').reduce((s, p) => s + Number(p.amount || 0), 0);
+        setTotals({ total_earned: total, total_paid: paid, pending: Math.max(0, total - paid), pending_credit: pendingCredit });
       })
       .catch(() => {});
   }, [user?.user_id]);
@@ -94,18 +99,20 @@ export default function SettingsPage() {
         </div>
 
         <div className="p-4 rounded-2xl bg-[#111C38] border border-emerald-700/40">
-          <span className="text-[10px] font-bold uppercase text-slate-400">Total Earned</span>
+          <span className="text-[10px] font-bold uppercase text-slate-400">Credited by Admin</span>
           <p className="text-2xl font-bold text-emerald-400 mt-1">{formatRupees(totals.total_earned)}</p>
-          <p className="text-[10px] text-slate-400 mt-0.5">{payments.length} payout entries</p>
+          <p className="text-[10px] text-amber-300 mt-0.5">
+            Pending Admin Credit: {formatRupees(totals.pending_credit)}
+          </p>
         </div>
 
         <div className="p-4 rounded-2xl bg-[#111C38] border border-[#23355E]">
-          <span className="text-[10px] font-bold uppercase text-slate-400">Paid / Pending</span>
+          <span className="text-[10px] font-bold uppercase text-slate-400">Paid / Unpaid Credited</span>
           <p className="text-lg font-bold text-white mt-1">
             {formatRupees(totals.total_paid)}{' '}
             <span className="text-xs text-amber-400">/ {formatRupees(totals.pending)}</span>
           </p>
-          <p className="text-[10px] text-slate-400 mt-0.5">Disbursed vs Credited</p>
+          <p className="text-[10px] text-slate-400 mt-0.5">{payments.length} ledger entries</p>
         </div>
       </div>
 

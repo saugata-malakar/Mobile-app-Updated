@@ -34,7 +34,7 @@ import {
   registerUserV4,
 } from '../services/authService';
 import {pingServerHealth} from '../services/v4WorkflowService';
-import {V4_COLORS} from '../theme/v4Theme';
+import {HUB_OPTIONS, V4_COLORS} from '../theme/v4Theme';
 
 export interface UserPersona {
   role: 'admin' | 'doctor' | 'data_collector' | 'patient' | 'field_worker' | 'moderator';
@@ -129,6 +129,9 @@ export default function PortalLoginScreen() {
   const [usernameOrWorkerId, setUsernameOrWorkerId] = useState('');
   const [workerType, setWorkerType] = useState<WorkerType>('ASHA');
   const [district, setDistrict] = useState('');
+  const [hubOption, setHubOption] = useState(HUB_OPTIONS[0]);
+  const [customHubName, setCustomHubName] = useState('');
+  const [hubPickerOpen, setHubPickerOpen] = useState(false);
   const [specialization, setSpecialization] = useState('');
   const [moderators, setModerators] = useState<ModeratorOption[]>([]);
   const [assignedModeratorId, setAssignedModeratorId] = useState('');
@@ -257,6 +260,9 @@ export default function PortalLoginScreen() {
     setBusy(true);
     setPendingNotice(null);
     try {
+      const resolvedHub =
+        (hubOption === 'Other' ? customHubName.trim() : hubOption) ||
+        'Midnapore Apex Hub';
       const result = await registerUserV4({
         fullName: fullName.trim(),
         email: email.trim() || undefined,
@@ -266,10 +272,8 @@ export default function PortalLoginScreen() {
         password,
         role: selectedRole,
         workerType: selectedRole === 'field_worker' ? workerType : undefined,
-        district:
-          selectedRole === 'field_worker'
-            ? district.trim() || undefined
-            : undefined,
+        district: district.trim() || undefined,
+        hubName: resolvedHub,
         assignedModeratorId:
           selectedRole === 'field_worker'
             ? assignedModeratorId || undefined
@@ -319,6 +323,8 @@ export default function PortalLoginScreen() {
     selectedRole,
     workerType,
     district,
+    hubOption,
+    customHubName,
     assignedModeratorId,
     moderators.length,
     specialization,
@@ -588,6 +594,29 @@ export default function PortalLoginScreen() {
                   placeholderTextColor="rgba(148,163,184,0.75)"
                   style={styles.input}
                 />
+
+                <Text style={[styles.label, {marginTop: 10}]}>
+                  Hospital / Health Hub Center *
+                </Text>
+                <TouchableOpacity
+                  style={styles.dropdownBtn}
+                  onPress={() => setHubPickerOpen(true)}>
+                  <Text style={styles.dropdownBtnText} numberOfLines={1}>
+                    {hubOption === 'Other' && customHubName.trim()
+                      ? `Other: ${customHubName.trim()}`
+                      : hubOption}
+                  </Text>
+                  <Text style={styles.dropdownArrow}>▼</Text>
+                </TouchableOpacity>
+                {hubOption === 'Other' && (
+                  <TextInput
+                    value={customHubName}
+                    onChangeText={setCustomHubName}
+                    placeholder="Write your Hospital / Sub-centre / Hub name"
+                    placeholderTextColor="rgba(148,163,184,0.75)"
+                    style={[styles.input, {marginTop: 8}]}
+                  />
+                )}
 
                 {selectedRole === 'field_worker' && (
                   <>
@@ -886,6 +915,52 @@ export default function PortalLoginScreen() {
               <TouchableOpacity
                 style={[styles.modalActionBtn, {backgroundColor: '#334155'}]}
                 onPress={() => setModPickerOpen(false)}>
+                <Text style={styles.modalActionText}>Close</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Hub / Clinic Center Picker Modal */}
+      <Modal
+        visible={hubPickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setHubPickerOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, {maxHeight: '75%'}]}>
+            <Text style={styles.modalTitle}>Select Hospital / Hub Center</Text>
+            <Text style={styles.modalSub}>
+              Choose your clinical hub shown in the portal header.
+            </Text>
+            <ScrollView style={{maxHeight: 300}}>
+              {HUB_OPTIONS.map(hub => {
+                const active = hub === hubOption;
+                return (
+                  <TouchableOpacity
+                    key={hub}
+                    style={[
+                      styles.presetBtn,
+                      {marginBottom: 8},
+                      active && styles.modOptionActive,
+                    ]}
+                    onPress={() => {
+                      setHubOption(hub);
+                      setHubPickerOpen(false);
+                    }}>
+                    <Text style={styles.presetLabel}>
+                      {active ? '✓ ' : ''}
+                      {hub}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[styles.modalActionBtn, {backgroundColor: '#334155'}]}
+                onPress={() => setHubPickerOpen(false)}>
                 <Text style={styles.modalActionText}>Close</Text>
               </TouchableOpacity>
             </View>

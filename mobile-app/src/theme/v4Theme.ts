@@ -155,6 +155,16 @@ export function getPhotoProtocolForSegment(
   ];
 }
 
+export const HUB_OPTIONS = [
+  'Midnapore Apex Hub (MMCH)',
+  'IIT Kharagpur — BC Roy Technology Hospital',
+  'Kharagpur Sub-Divisional Hospital',
+  'Bankura Sammilani Medical College',
+  'Jhargram Super Specialty Hospital',
+  'Tamluk District Hospital',
+  'Other',
+];
+
 export const V4_COLORS = {
   bg: '#0B1220',
   card: 'rgba(15, 23, 42, 0.8)',
@@ -218,6 +228,18 @@ export function statusBadgeInfo(status: string): {
         label: 'Paid ✓',
         color: '#22C55E',
         bg: 'rgba(34, 197, 94, 0.18)',
+      };
+    case 'credited':
+      return {
+        label: 'Credited ✓',
+        color: '#34D399',
+        bg: 'rgba(16, 185, 129, 0.18)',
+      };
+    case 'pending_credit':
+      return {
+        label: 'Pending Admin Credit',
+        color: '#FBBF24',
+        bg: 'rgba(245, 158, 11, 0.18)',
       };
     case 'rejected':
     case 'moderator_rejected':

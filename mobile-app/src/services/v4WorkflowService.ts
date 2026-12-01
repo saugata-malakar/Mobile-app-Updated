@@ -593,6 +593,51 @@ export async function getAdminPayments(
   return data.payments || [];
 }
 
+export async function creditAdminPayment(
+  paymentId: string,
+): Promise<PaymentItem> {
+  const headers = await authHeaders({'Content-Type': 'application/json'});
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/v1/admin/payments/${paymentId}/credit`,
+    {
+      method: 'POST',
+      headers,
+    },
+  );
+  return parseJsonOrThrow<PaymentItem>(res);
+}
+
+export async function createManualAdminPayment(payload: {
+  user_id: string;
+  amount: number;
+  description?: string;
+  status?: string;
+}): Promise<PaymentItem> {
+  const headers = await authHeaders({'Content-Type': 'application/json'});
+  const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/payments/manual`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<PaymentItem>(res);
+}
+
+export async function revertModeratorApproval(
+  submissionId: string,
+  reason?: string,
+): Promise<SubmissionRecord> {
+  const headers = await authHeaders({'Content-Type': 'application/json'});
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/v1/moderator/${submissionId}/revert`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(reason ? {reason} : {}),
+    },
+  );
+  return parseJsonOrThrow<SubmissionRecord>(res);
+}
+
 export async function markAdminPaymentPaid(
   paymentId: string,
 ): Promise<PaymentItem> {

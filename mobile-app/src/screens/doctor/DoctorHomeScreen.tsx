@@ -156,11 +156,11 @@ export default function DoctorHomeScreen({navigation}: Props) {
         {/* Earnings Card */}
         <View style={styles.earningsCard}>
           <View>
-            <Text style={styles.earningsLabel}>Total Earned</Text>
+            <Text style={styles.earningsLabel}>Credited by Admin</Text>
             <Text style={styles.earningsAmount}>₹{totalEarned.toFixed(0)}</Text>
           </View>
           <Text style={styles.earningsSub}>
-            Direct Case: ₹80 (+₹20 helper){'\n'}ASHA Validation: ₹30
+            Direct Case &amp; ASHA Validation{'\n'}Credited manually by Admin
           </Text>
         </View>
 
@@ -184,7 +184,7 @@ export default function DoctorHomeScreen({navigation}: Props) {
             onPress={() => setFollowupModalOpen(true)}>
             <Text style={styles.actionIcon}>🔄</Text>
             <Text style={styles.actionTitle}>Follow-up Record</Text>
-            <Text style={styles.actionSub}>1-month visit by Patient ID</Text>
+            <Text style={styles.actionSub}>Follow-up visit by Patient ID</Text>
           </TouchableOpacity>
         </View>
 
@@ -290,9 +290,9 @@ export default function DoctorHomeScreen({navigation}: Props) {
         onRequestClose={() => setFollowupModalOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>1-Month Follow-up Record</Text>
+            <Text style={styles.modalTitle}>Follow-up Record</Text>
             <Text style={styles.modalSub}>
-              Enter the existing Patient ID to proceed directly to the 3-photo
+              Enter the existing Patient ID to proceed directly to the photo
               capture flow.
             </Text>
             <TextInput

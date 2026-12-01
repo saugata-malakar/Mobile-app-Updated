@@ -66,6 +66,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
   const [bloodSugar, setBloodSugar] = useState('');
   const [district, setDistrict] = useState('Paschim Medinipur');
   const [comorbidities, setComorbidities] = useState(['Type 2 Diabetes']);
+  const [otherComorbidityText, setOtherComorbidityText] = useState('');
 
   const [submissionId, setSubmissionId] = useState('');
   const [createdPatientId, setCreatedPatientId] = useState('');
@@ -183,6 +184,18 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
     });
   };
 
+  const buildMergedComorbidities = () => {
+    const base = comorbidities.filter((c) => c !== 'Other');
+    if (comorbidities.includes('Other') && otherComorbidityText.trim()) {
+      const custom = otherComorbidityText
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean);
+      return [...new Set([...base, ...custom])];
+    }
+    return base;
+  };
+
   const segMeta = getSegmentMeta(segment);
   const requiredPhotoCount = segMeta.photoCount;
 
@@ -192,7 +205,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
       throw new Error('Please fill Patient Name, Age, Weight, Blood Pressure, and Blood Sugar first.');
     }
     if (isFollowup && !patientId.trim()) {
-      throw new Error('Please enter the existing Patient ID for a 1-month follow-up.');
+      throw new Error('Please enter the existing Patient ID for a follow-up visit.');
     }
     const res = await createSubmission({
       segment,
@@ -202,7 +215,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
       bp_systolic: Number(bpSystolic),
       bp_diastolic: Number(bpDiastolic),
       blood_sugar: Number(bloodSugar),
-      comorbidities,
+      comorbidities: buildMergedComorbidities(),
       district: district.trim(),
       is_followup: isFollowup ? 1 : 0,
       patient_id: isFollowup ? patientId.trim() : undefined,
@@ -292,7 +305,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
           bp_systolic: Number(bpSystolic),
           bp_diastolic: Number(bpDiastolic),
           blood_sugar: Number(bloodSugar),
-          comorbidities,
+          comorbidities: buildMergedComorbidities(),
           district: district.trim(),
           diagnosis: diagnosis.trim(),
           severity,
@@ -343,7 +356,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
         medication: valMedication.trim() || 'Continue standard diabetic medication',
       });
       setQueueFeedback(
-        `✓ Validated ${selectedQueueItem.submission_id}! Credited ₹30 to Doctor & ₹50 to Field Collector.`
+        `✓ Validated ${selectedQueueItem.submission_id}! Payout logged as Pending Admin Credit.`
       );
       await loadQueue();
       await loadDoctorOverview();
@@ -371,6 +384,8 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
     setBpDiastolic('');
     setBloodSugar('');
     setPatientId('');
+    setComorbidities(['Type 2 Diabetes']);
+    setOtherComorbidityText('');
     setDiagnosis('');
     setTreatmentNeeded('');
     setMedication('');
@@ -400,7 +415,14 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
     setBpDiastolic(full.bp_diastolic !== undefined && full.bp_diastolic !== null ? String(full.bp_diastolic) : '');
     setBloodSugar(full.blood_sugar !== undefined && full.blood_sugar !== null ? String(full.blood_sugar) : '');
     setDistrict(full.district || 'Paschim Medinipur');
-    setComorbidities(Array.isArray(full.comorbidities) ? full.comorbidities : ['Type 2 Diabetes']);
+    const loadedCom = Array.isArray(full.comorbidities) ? full.comorbidities : ['Type 2 Diabetes'];
+    const presets = COMORBIDITY_OPTIONS.filter((x) => x !== 'Other');
+    const customList = loadedCom.filter((c) => !presets.includes(c));
+    setComorbidities([
+      ...loadedCom.filter((c) => presets.includes(c)),
+      ...(customList.length > 0 ? ['Other'] : []),
+    ]);
+    setOtherComorbidityText(customList.join(', '));
     setDiagnosis(full.diagnosis || '');
     if (full.severity) setSeverity(full.severity);
     setTreatmentNeeded(full.treatment_needed || '');
@@ -430,11 +452,11 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
           </span>
           <h2 className="text-xl font-bold text-white mt-0.5">
             {activeTab === 'collect'
-              ? 'Submit Patient Record & Clinical Note (₹80)'
-              : 'Validate Moderator-Approved ASHA Records (₹30)'}
+              ? 'Submit Patient Record & Clinical Note'
+              : 'Validate Moderator-Approved ASHA Records'}
           </h2>
           <p className="text-xs text-slate-400">
-            Direct collection: ₹80 Doctor + ₹20 Helper = ₹100 · ASHA validation: ₹30 Doctor (₹50 Collector + ₹20 Moderator)
+            Direct patient screening &amp; ASHA validation · Incentives are reviewed and credited manually by Admin
           </p>
         </div>
 
@@ -452,7 +474,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                 activeTab === 'collect' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
-              🩺 New / Follow-up (₹80)
+              🩺 New / Follow-up
             </button>
             <button
               type="button"
@@ -461,7 +483,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                 activeTab === 'validate' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
-              <span>✓ Validate ASHA Queue (₹30)</span>
+              <span>✓ Validate ASHA Queue</span>
               {queue.length > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-[#0B132B] text-[10px] font-black">
                   {queue.length}
@@ -492,7 +514,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold">
                     {submitResult.passed
-                      ? '✅ Submission Accepted — ₹80 Credited to Doctor (+ ₹20 Helper)!'
+                      ? '✅ Submission Accepted — Payout Logged (Pending Admin Credit)'
                       : '❌ AI Quality Check Rejected — Please Retake & Resubmit'}
                   </h3>
                   <button
@@ -527,7 +549,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                   <p className="text-[11px] text-slate-400">
                     {submissionId
                       ? `Record: ${submissionId} · Patient ${createdPatientId} · ${segMeta.label} (${requiredPhotoCount} photos)`
-                      : 'Choose screening segment first, then enter patient vitals or toggle 1-Month Follow-Up'}
+                      : 'Choose screening segment first, then enter patient vitals or toggle Follow-up Visit'}
                   </p>
                 </div>
                 <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0C152E] border border-[#253966] text-xs font-semibold text-slate-200 cursor-pointer">
@@ -538,7 +560,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                     onChange={(e) => setIsFollowup(e.target.checked)}
                     className="rounded text-blue-600"
                   />
-                  <span>1-Month Follow-Up Visit</span>
+                  <span>Follow-up Visit</span>
                 </label>
               </div>
 
@@ -709,6 +731,18 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                     );
                   })}
                 </div>
+                {comorbidities.includes('Other') && (
+                  <div className="mt-2.5">
+                    <input
+                      type="text"
+                      value={otherComorbidityText}
+                      disabled={Boolean(submissionId) && !editingSubId}
+                      onChange={(e) => setOtherComorbidityText(e.target.value)}
+                      placeholder="Write custom / other comorbidities (comma-separated, e.g. Thyroid, Asthma)..."
+                      className="w-full px-3 py-2 rounded-lg bg-[#0C152E] border border-blue-600/50 text-xs text-white placeholder-slate-500"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 

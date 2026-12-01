@@ -10,6 +10,7 @@ import {
   moderatorApproveEdit,
   moderatorReject,
   moderatorRejectEdit,
+  moderatorRevertApproval,
 } from '../services/api';
 import {
   formatDateTime,
@@ -181,10 +182,28 @@ export default function ModeratorDashboard() {
     setFeedback('');
     try {
       await moderatorApprove(selected.submission_id, approveNote.trim() || '3-photo protocol & coin verified.');
-      setFeedback(`✓ Approved ${selected.submission_id}! Credited ₹20 and routed to Doctor Validation Queue.`);
+      setFeedback(`✓ Approved ${selected.submission_id}! Forwarded to Doctor Queue (incentive pending Admin credit).`);
       await loadQueueAndEarnings(statusTab);
     } catch (err) {
       setFeedback(err?.response?.data?.detail || 'Failed to approve submission.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleRevertApproval = async () => {
+    if (!selected) return;
+    setActionBusy(true);
+    setFeedback('');
+    try {
+      await moderatorRevertApproval(
+        selected.submission_id,
+        approveNote.trim() || 'Approval cancelled/reverted by moderator for re-verification.'
+      );
+      setFeedback(`↩️ Reverted ${selected.submission_id} back to Pending Review.`);
+      await loadQueueAndEarnings(statusTab);
+    } catch (err) {
+      setFeedback(err?.response?.data?.detail || 'Failed to revert approval.');
     } finally {
       setActionBusy(false);
     }
@@ -574,9 +593,21 @@ export default function ModeratorDashboard() {
                   </div>
                 </div>
               ) : (
-                <div className="p-4 rounded-xl bg-[#0C152E] border border-[#23355E] text-xs text-slate-300">
-                  <strong>Review Outcome:</strong> {selected.moderator_decision || selected.status}{' '}
-                  {selected.moderator_note ? `— "${selected.moderator_note}"` : ''}
+                <div className="p-4 rounded-xl bg-[#0C152E] border border-[#23355E] flex flex-wrap items-center justify-between gap-3 text-xs text-slate-300">
+                  <div>
+                    <strong>Review Outcome:</strong> {selected.moderator_decision || selected.status}{' '}
+                    {selected.moderator_note ? `— "${selected.moderator_note}"` : ''}
+                  </div>
+                  {String(selected.status).toLowerCase() === 'moderator_approved' && (
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={handleRevertApproval}
+                      className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow disabled:opacity-50"
+                    >
+                      {actionBusy ? 'Reverting…' : '↩️ Cancel / Revert Approval'}
+                    </button>
+                  )}
                 </div>
               )}
             </>

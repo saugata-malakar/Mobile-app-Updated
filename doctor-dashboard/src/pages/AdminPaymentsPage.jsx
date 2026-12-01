@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
+  createManualAdminPayment,
+  creditAdminPayment,
   fetchAdminPayments,
   fetchAdminRates,
+  fetchAdminUsers,
   markAdminPaymentPaid,
   updateAdminRates,
 } from '../services/api';
@@ -25,6 +28,7 @@ const DEFAULT_RATES = {
 
 export default function AdminPaymentsPage() {
   const [payments, setPayments] = useState([]);
+  const [users, setUsers] = useState([]);
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [rates, setRates] = useState(DEFAULT_RATES);
@@ -32,16 +36,31 @@ export default function AdminPaymentsPage() {
   const [savingRates, setSavingRates] = useState(false);
   const [busyPaymentId, setBusyPaymentId] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [manualUserId, setManualUserId] = useState('');
+  const [manualAmount, setManualAmount] = useState('80');
+  const [manualDesc, setManualDesc] = useState('Manual Payout Credited by Admin');
+  const [manualBusy, setManualBusy] = useState(false);
+
+  const reloadPayments = async (r = roleFilter, s = statusFilter) => {
+    const payRes = await fetchAdminPayments({ role: r, status: s });
+    setPayments(normalizeArray(payRes, ['payments', 'items']));
+  };
 
   useEffect(() => {
     let cancelled = false;
     Promise.all([
       fetchAdminPayments({ role: roleFilter, status: statusFilter }),
       fetchAdminRates().catch(() => null),
+      fetchAdminUsers('ALL', '', 'active').catch(() => ({ users: [] })),
     ])
-      .then(([payRes, rateRes]) => {
+      .then(([payRes, rateRes, usrRes]) => {
         if (cancelled) return;
         setPayments(normalizeArray(payRes, ['payments', 'items']));
+        const usrList = normalizeArray(usrRes, ['users', 'items']);
+        setUsers(usrList);
+        if (usrList.length > 0) {
+          setManualUserId((prev) => prev || usrList[0].user_id);
+        }
         if (rateRes && typeof rateRes === 'object') {
           const rateObj = rateRes.rates || rateRes;
           setRates({ ...DEFAULT_RATES, ...rateObj });
@@ -55,6 +74,46 @@ export default function AdminPaymentsPage() {
       });
     return () => { cancelled = true; };
   }, [roleFilter, statusFilter]);
+
+  const handleCreditPayment = async (paymentId) => {
+    setBusyPaymentId(paymentId);
+    setFeedback('');
+    try {
+      await creditAdminPayment(paymentId);
+      setPayments((prev) =>
+        prev.map((p) => (p.payment_id === paymentId ? { ...p, status: 'credited' } : p))
+      );
+      setFeedback(`Payment ${paymentId} manually Credited by Admin.`);
+    } catch (err) {
+      setFeedback(err?.response?.data?.detail || 'Failed to credit payment.');
+    } finally {
+      setBusyPaymentId('');
+    }
+  };
+
+  const handleManualCreate = async (e) => {
+    e.preventDefault();
+    if (!manualUserId || Number(manualAmount) <= 0) {
+      setFeedback('Select a recipient and enter a valid positive ₹ amount.');
+      return;
+    }
+    setManualBusy(true);
+    setFeedback('');
+    try {
+      await createManualAdminPayment({
+        user_id: manualUserId,
+        amount: Number(manualAmount),
+        description: manualDesc.trim() || 'Manual Payout Credited by Admin',
+        status: 'credited',
+      });
+      await reloadPayments();
+      setFeedback(`Manually credited ₹${Number(manualAmount)} to ${manualUserId}.`);
+    } catch (err) {
+      setFeedback(err?.response?.data?.detail || 'Failed to create manual payout.');
+    } finally {
+      setManualBusy(false);
+    }
+  };
 
   const handleMarkPaid = async (paymentId) => {
     setBusyPaymentId(paymentId);
@@ -146,8 +205,8 @@ export default function AdminPaymentsPage() {
             className="px-3 py-2 rounded-lg bg-[#0C152E] border border-[#253966] text-xs text-white"
           >
             <option value="ALL">All Statuses</option>
+            <option value="pending_credit">Pending Admin Credit</option>
             <option value="credited">Credited (Unpaid)</option>
-            <option value="pending">Pending</option>
             <option value="paid">Paid</option>
           </select>
           <button
@@ -169,9 +228,9 @@ export default function AdminPaymentsPage() {
           <p className="text-[10px] text-slate-400 mt-0.5">{payments.length} payout entries</p>
         </div>
         <div className="p-4 rounded-xl bg-[#111C38] border border-[#23355E]">
-          <span className="text-[11px] font-bold uppercase text-slate-400">Awaiting Settlement</span>
+          <span className="text-[11px] font-bold uppercase text-slate-400">Awaiting Admin Credit / Settlement</span>
           <h3 className="text-2xl font-bold text-amber-400 mt-1">{formatRupees(pendingAmount)}</h3>
-          <p className="text-[10px] text-slate-400 mt-0.5">Credited / Pending bank transfer</p>
+          <p className="text-[10px] text-slate-400 mt-0.5">Pending Admin credit or bank transfer</p>
         </div>
         <div className="p-4 rounded-xl bg-[#111C38] border border-emerald-700/40">
           <span className="text-[11px] font-bold uppercase text-slate-400">Disbursed / Paid</span>
@@ -185,6 +244,68 @@ export default function AdminPaymentsPage() {
           {feedback}
         </div>
       )}
+
+      {/* Manual Payout Credit by Admin */}
+      <form onSubmit={handleManualCreate} className="p-5 rounded-2xl bg-[#111C38] border border-emerald-700/40 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+              Manual Credit by Admin (Direct Bonus / Verification Incentive)
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              Workflow incentives remain &ldquo;Pending Admin Credit&rdquo; until you click ✓ Credit Now below, or issue a manual credit here.
+            </p>
+          </div>
+          <button
+            type="submit"
+            disabled={manualBusy || !manualUserId}
+            className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-50"
+          >
+            {manualBusy ? 'Crediting…' : '✓ Credit User Manually'}
+          </button>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Recipient Account</label>
+            <select
+              value={manualUserId}
+              onChange={(e) => setManualUserId(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[#0C152E] border border-[#253966] text-xs text-white"
+            >
+              {users.length === 0 ? (
+                <option value="">No active accounts</option>
+              ) : (
+                users.map((u) => (
+                  <option key={u.user_id} value={u.user_id}>
+                    {u.full_name} ({u.role}) · {u.worker_id || u.user_id}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Amount (₹)</label>
+            <input
+              type="number"
+              min="1"
+              step="1"
+              value={manualAmount}
+              onChange={(e) => setManualAmount(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[#0C152E] border border-[#253966] text-xs font-mono text-white"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Note / Reason</label>
+            <input
+              type="text"
+              value={manualDesc}
+              onChange={(e) => setManualDesc(e.target.value)}
+              placeholder="e.g. Verified Clinical Case Incentive"
+              className="w-full px-3 py-2 rounded-lg bg-[#0C152E] border border-[#253966] text-xs text-white"
+            />
+          </div>
+        </div>
+      </form>
 
       {/* Configure Rates Panel */}
       <form onSubmit={handleSaveRates} className="p-5 rounded-2xl bg-[#111C38] border border-[#23355E] space-y-4">
@@ -272,9 +393,28 @@ export default function AdminPaymentsPage() {
                       <td className="py-3 px-4 text-[11px] text-slate-400">
                         {formatDateTime(p.paid_at || p.created_at)}
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-right space-x-2">
                         {isPaid ? (
                           <span className="text-[11px] text-emerald-400 font-semibold">✓ Settled</span>
+                        ) : String(p.status).toLowerCase() === 'pending_credit' ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busyPaymentId === p.payment_id}
+                              onClick={() => handleCreditPayment(p.payment_id)}
+                              className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold disabled:opacity-50"
+                            >
+                              ✓ Credit Now
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyPaymentId === p.payment_id}
+                              onClick={() => handleMarkPaid(p.payment_id)}
+                              className="px-3 py-1 rounded-lg bg-emerald-600/80 hover:bg-emerald-500 text-white text-[11px] font-bold disabled:opacity-50"
+                            >
+                              Mark Paid
+                            </button>
+                          </>
                         ) : (
                           <button
                             type="button"

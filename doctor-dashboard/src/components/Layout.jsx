@@ -172,7 +172,7 @@ export default function Layout({ doctor, children }) {
             </span>
             <span className="text-slate-500 text-xs hidden sm:inline">|</span>
             <span className="text-slate-400 text-xs hidden sm:inline">
-              Midnapore Apex Hub · {displayName || 'Active Session'}
+              {storedUser?.hub_name || 'Midnapore Apex Hub'} · {displayName || 'Active Session'}
             </span>
           </div>
 
@@ -182,7 +182,7 @@ export default function Layout({ doctor, children }) {
                 to="/doctor/collect"
                 className="px-3 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 border border-blue-600/50 font-bold text-xs flex items-center gap-1.5 transition-colors"
               >
-                <span>🩺</span> Submit Record (₹80)
+                <span>🩺</span> Submit Record
               </Link>
             )}
             {(currentRole === 'admin' || currentRole === 'hospital_admin') && (
