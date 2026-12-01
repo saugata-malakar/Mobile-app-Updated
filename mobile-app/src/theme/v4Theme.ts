@@ -1,4 +1,159 @@
-import type {AppRole} from '../types/app';
+import type {AppRole, PhotoAngleType, ScreeningSegment} from '../types/app';
+
+export interface SegmentMeta {
+  id: ScreeningSegment;
+  label: string;
+  photoCount: 3 | 6;
+  description: string;
+}
+
+export const SCREENING_SEGMENTS: SegmentMeta[] = [
+  {
+    id: 'skin',
+    label: 'Skin',
+    photoCount: 3,
+    description: '3 standardized skin lesion photos (Distance, Closer, Even Closer)',
+  },
+  {
+    id: 'foot_ulcer',
+    label: 'Foot Ulcer',
+    photoCount: 3,
+    description: '3 diabetic foot ulcer photos with reference coin beside area',
+  },
+  {
+    id: 'retinopathy',
+    label: 'Retinopathy',
+    photoCount: 3,
+    description: '3 eye / retinal screening photos (Distance, Closer, Even Closer)',
+  },
+  {
+    id: 'anemia',
+    label: 'Anemia (3 Eye + 3 Hand)',
+    photoCount: 6,
+    description: '6 photos: 3 Eye photos (pallor) + 3 Hand/Palm photos',
+  },
+  {
+    id: 'jaundice',
+    label: 'Jaundice (3 Eye + 3 Hand)',
+    photoCount: 6,
+    description: '6 photos: 3 Eye photos (sclera) + 3 Hand/Palm photos',
+  },
+];
+
+export function normalizeSegmentKey(raw?: string | null): ScreeningSegment {
+  const s = String(raw || 'foot_ulcer')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (s === 'ratinopathy') {
+    return 'retinopathy';
+  }
+  if (s === 'jundice') {
+    return 'jaundice';
+  }
+  if (s === 'footulcer' || s === 'dfu') {
+    return 'foot_ulcer';
+  }
+  const found = SCREENING_SEGMENTS.find(item => item.id === s);
+  return found ? found.id : 'foot_ulcer';
+}
+
+export function getSegmentMeta(raw?: string | null): SegmentMeta {
+  const key = normalizeSegmentKey(raw);
+  return SCREENING_SEGMENTS.find(item => item.id === key) || SCREENING_SEGMENTS[1];
+}
+
+export interface PhotoStepGuide {
+  photoNumber: 1 | 2 | 3 | 4 | 5 | 6;
+  photoType: PhotoAngleType;
+  title: string;
+  instruction: string;
+  badge: string;
+}
+
+export function getPhotoProtocolForSegment(
+  rawSegment?: string | null,
+): PhotoStepGuide[] {
+  const seg = normalizeSegmentKey(rawSegment);
+  if (seg === 'anemia' || seg === 'jaundice') {
+    const cond = seg === 'anemia' ? 'Anemia Pallor' : 'Jaundice Icterus';
+    return [
+      {
+        photoNumber: 1,
+        photoType: 'eye_distant',
+        title: '1. Eye — Full View (Distance)',
+        instruction: `Show both eyes & face cleanly in natural light (${cond} screening).`,
+        badge: 'Eye 1',
+      },
+      {
+        photoNumber: 2,
+        photoType: 'eye_closer',
+        title: '2. Eye — Medium View (Closer)',
+        instruction: `Move closer so the eye & lower eyelid fill half the frame (${cond}).`,
+        badge: 'Eye 2',
+      },
+      {
+        photoNumber: 3,
+        photoType: 'eye_closeup',
+        title: '3. Eye — Close-up (Even Closer)',
+        instruction:
+          seg === 'anemia'
+            ? 'Gently pull lower eyelid down in sharp focus for conjunctival pallor.'
+            : 'Close-up of white sclera & eye corner in natural light for yellow tint.',
+        badge: 'Eye 3',
+      },
+      {
+        photoNumber: 4,
+        photoType: 'hand_distant',
+        title: '4. Hand / Palm — Full View (Distance)',
+        instruction:
+          'Show the open palm clearly beside a reference coin in bright lighting.',
+        badge: 'Hand 1',
+      },
+      {
+        photoNumber: 5,
+        photoType: 'hand_closer',
+        title: '5. Hand / Palm — Medium View (Closer)',
+        instruction:
+          'Move closer so the palm & creases fill half the frame beside the coin.',
+        badge: 'Hand 2',
+      },
+      {
+        photoNumber: 6,
+        photoType: 'hand_closeup',
+        title: '6. Hand / Palm — Close-up (Even Closer)',
+        instruction:
+          'Close-up of palm creases and nail beds in sharp natural-light focus.',
+        badge: 'Hand 3',
+      },
+    ];
+  }
+
+  const label = getSegmentMeta(seg).label;
+  return [
+    {
+      photoNumber: 1,
+      photoType: 'distant',
+      title: `Photo 1 · ${label} Full View`,
+      instruction: `Full View (${label}) — Show whole area cleanly with reference coin beside it.`,
+      badge: 'Distance',
+    },
+    {
+      photoNumber: 2,
+      photoType: 'medium',
+      title: `Photo 2 · ${label} Medium View`,
+      instruction: `Medium View (${label}) — Area fills half the frame. Keep coin visible.`,
+      badge: 'Closer',
+    },
+    {
+      photoNumber: 3,
+      photoType: 'close',
+      title: `Photo 3 · ${label} Close-up`,
+      instruction: `Close-up (${label}) — Area & reference coin in crisp focus.`,
+      badge: 'Close-up',
+    },
+  ];
+}
 
 export const V4_COLORS = {
   bg: '#0B1220',

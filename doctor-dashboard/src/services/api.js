@@ -15,15 +15,19 @@ import {
   sandboxListModerators,
   sandboxLogin,
   sandboxModeratorApprove,
+  sandboxModeratorEditDecision,
+  sandboxModeratorEditRequests,
   sandboxModeratorFieldWorkers,
   sandboxModeratorQueue,
   sandboxModeratorReject,
   sandboxMyPayments,
   sandboxMySubmissions,
   sandboxRegister,
+  sandboxRequestEdit,
   sandboxSaveClinicalNote,
   sandboxSubmitRecord,
   sandboxUpdateRates,
+  sandboxUpdateSubmission,
   sandboxUploadPhoto,
   sandboxUploadReport,
 } from './cloudSandbox';
@@ -363,6 +367,41 @@ export async function submitWorkflowRecord(subId) {
   return withFallback(
     () => api.post(`/api/v1/submissions/${subId}/submit`, {}, { timeout: 30000 }),
     () => sandboxSubmitRecord(subId)
+  );
+}
+
+export async function updateSubmission(subId, updates) {
+  return withFallback(
+    () => api.put(`/api/v1/submissions/${subId}`, updates),
+    () => sandboxUpdateSubmission(subId, updates)
+  );
+}
+
+export async function requestSubmissionEdit(subId, reason) {
+  return withFallback(
+    () => api.post(`/api/v1/submissions/${subId}/request-edit`, { reason }),
+    () => sandboxRequestEdit(subId, reason)
+  );
+}
+
+export async function fetchModeratorEditRequests(status = 'pending') {
+  return withFallback(
+    () => api.get('/api/v1/moderator/edit-requests', { params: { status } }),
+    () => sandboxModeratorEditRequests(status)
+  );
+}
+
+export async function moderatorApproveEdit(subId, note = '') {
+  return withFallback(
+    () => api.post(`/api/v1/moderator/${subId}/edit-approve`, { note }),
+    () => sandboxModeratorEditDecision(subId, 'approve', note)
+  );
+}
+
+export async function moderatorRejectEdit(subId, reason = '') {
+  return withFallback(
+    () => api.post(`/api/v1/moderator/${subId}/edit-reject`, { reason }),
+    () => sandboxModeratorEditDecision(subId, 'reject', reason)
   );
 }
 

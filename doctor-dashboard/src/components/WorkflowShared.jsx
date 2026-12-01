@@ -1,6 +1,31 @@
 import { Fragment, useState } from 'react';
 import { resolveAssetUrl } from '../services/api';
-import { PHOTO_PROTOCOL_STEPS } from '../utils/workflowUtils';
+import {
+  getPhotoProtocolStepsForSegment,
+  getSegmentMeta,
+} from '../utils/workflowUtils';
+
+export function SegmentBadge({ segment }) {
+  const meta = getSegmentMeta(segment);
+  const styles = {
+    skin: 'bg-pink-950/70 text-pink-300 border-pink-700/60',
+    foot_ulcer: 'bg-blue-950/70 text-blue-300 border-blue-700/60',
+    retinopathy: 'bg-cyan-950/70 text-cyan-300 border-cyan-700/60',
+    anemia: 'bg-rose-950/70 text-rose-300 border-rose-700/60',
+    jaundice: 'bg-amber-950/70 text-amber-300 border-amber-700/60',
+  };
+  return (
+    <span
+      className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${
+        styles[meta.id] || 'bg-slate-800 text-slate-200 border-slate-600'
+      }`}
+    >
+      {meta.id === 'anemia' || meta.id === 'jaundice'
+        ? `${meta.id.toUpperCase()} · 6 Photos`
+        : `${meta.label} · 3 Photos`}
+    </span>
+  );
+}
 
 export function StatusBadge({ status }) {
   const s = String(status || 'draft').toLowerCase();
@@ -83,10 +108,17 @@ export function CoinProtocolBanner() {
   );
 }
 
-export function PhotoUploadProtocolGrid({ photosByNumber, uploadingMap, onSelectFile }) {
+export function PhotoUploadProtocolGrid({
+  segment = 'foot_ulcer',
+  photosByNumber,
+  uploadingMap,
+  onSelectFile,
+}) {
+  const steps = getPhotoProtocolStepsForSegment(segment);
+  const gridCols = steps.length === 6 ? 'lg:grid-cols-3' : 'lg:grid-cols-3';
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-      {PHOTO_PROTOCOL_STEPS.map((step) => {
+    <div className={`grid grid-cols-1 ${gridCols} gap-4`}>
+      {steps.map((step) => {
         const uploaded = photosByNumber[step.number];
         const isUploading = Boolean(uploadingMap[step.number]);
         const previewSrc = uploaded?.localPreview || resolveAssetUrl(uploaded?.annotated_url || uploaded?.file_url);
@@ -187,21 +219,30 @@ export function PhotoUploadProtocolGrid({ photosByNumber, uploadingMap, onSelect
   );
 }
 
-export function ThreePhotoInspector({ photos = [] }) {
+export function ThreePhotoInspector({ photos = [], segment = '' }) {
   const [showAnnotated, setShowAnnotated] = useState(true);
   const [zoomPhoto, setZoomPhoto] = useState(null);
 
   const byNumber = {};
+  let maxPhotoNum = 0;
   photos.forEach((p, idx) => {
     const num = Number(p.photo_number || idx + 1);
+    if (num > maxPhotoNum) maxPhotoNum = num;
     byNumber[num] = p;
   });
+
+  const inferredSeg =
+    segment ||
+    (maxPhotoNum > 3 || photos.some((p) => String(p.photo_type || '').startsWith('eye_'))
+      ? 'anemia'
+      : 'foot_ulcer');
+  const steps = getPhotoProtocolStepsForSegment(inferredSeg);
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-          Standardized 3-Photo Sequence ({photos.length}/3 Uploaded)
+          Standardized {steps.length}-Photo Sequence ({photos.length}/{steps.length} Uploaded)
         </h4>
         <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer bg-[#0C152E] px-2.5 py-1 rounded border border-[#23355E]">
           <input
@@ -215,7 +256,7 @@ export function ThreePhotoInspector({ photos = [] }) {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        {PHOTO_PROTOCOL_STEPS.map((step) => {
+        {steps.map((step) => {
           const photo = byNumber[step.number];
           const rawUrl = resolveAssetUrl(photo?.file_url || photo?.photo_url || photo?.image_url);
           const annUrl = resolveAssetUrl(photo?.annotated_url);

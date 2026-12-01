@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import {
+  fetchModeratorEditRequests,
   fetchModeratorFieldWorkers,
   fetchModeratorQueue,
   fetchMyPayments,
   fetchSubmissionDetail,
   getStoredUser,
   moderatorApprove,
+  moderatorApproveEdit,
   moderatorReject,
+  moderatorRejectEdit,
 } from '../services/api';
 import {
   formatDateTime,
@@ -15,6 +18,7 @@ import {
 } from '../utils/workflowUtils';
 import {
   RoleBadge,
+  SegmentBadge,
   StatusBadge,
   ThreePhotoInspector,
 } from '../components/WorkflowShared';
@@ -24,13 +28,14 @@ const REJECT_REASONS = [
   'Reference coin missing or obscured',
   'Wound / body part cropped or covered',
   'Filter / edited / unnatural lighting',
-  'Incomplete 3-photo sequence (Distance / Closer / Even Closer)',
+  'Incomplete photo sequence (3 or 6 shots required)',
   'Suspected duplicate or mismatched patient record',
   'Other (specify below)',
 ];
 
 const QUEUE_TABS = [
   { key: 'ai_reviewed', label: 'Pending Review' },
+  { key: 'edit_requests', label: 'Edit Requests' },
   { key: 'moderator_approved', label: 'Approved' },
   { key: 'moderator_rejected', label: 'Rejected' },
   { key: 'all', label: 'All History' },
@@ -40,6 +45,7 @@ export default function ModeratorDashboard() {
   const user = getStoredUser();
   const [statusTab, setStatusTab] = useState('ai_reviewed');
   const [queue, setQueue] = useState([]);
+  const [editRequests, setEditRequests] = useState([]);
   const [fieldWorkers, setFieldWorkers] = useState([]);
   const [selectedWorkerId, setSelectedWorkerId] = useState('');
   const [selected, setSelected] = useState(null);
@@ -55,14 +61,22 @@ export default function ModeratorDashboard() {
   const loadQueueAndEarnings = async (tab = statusTab, workerId = selectedWorkerId) => {
     setLoading(true);
     try {
-      const [qRes, fwRes, pRes] = await Promise.all([
-        fetchModeratorQueue(tab, workerId),
+      const [qRes, erRes, fwRes, pRes] = await Promise.all([
+        tab === 'edit_requests'
+          ? fetchModeratorEditRequests('all')
+          : fetchModeratorQueue(tab, workerId),
+        fetchModeratorEditRequests('pending').catch(() => ({ requests: [] })),
         fetchModeratorFieldWorkers().catch(() => ({ field_workers: [] })),
         fetchMyPayments(user?.user_id).catch(() => null),
       ]);
-      const items = normalizeArray(qRes, ['queue', 'submissions', 'items']);
+      const items =
+        tab === 'edit_requests'
+          ? normalizeArray(qRes, ['requests', 'submissions', 'items'])
+          : normalizeArray(qRes, ['queue', 'submissions', 'items']);
+      const pendingEdits = normalizeArray(erRes, ['requests', 'items']);
       const workers = normalizeArray(fwRes, ['field_workers', 'users', 'items']);
       setQueue(items);
+      setEditRequests(pendingEdits);
       setFieldWorkers(workers);
 
       if (items.length > 0) {
@@ -101,15 +115,23 @@ export default function ModeratorDashboard() {
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      fetchModeratorQueue(statusTab, selectedWorkerId),
+      statusTab === 'edit_requests'
+        ? fetchModeratorEditRequests('all')
+        : fetchModeratorQueue(statusTab, selectedWorkerId),
+      fetchModeratorEditRequests('pending').catch(() => ({ requests: [] })),
       fetchModeratorFieldWorkers().catch(() => ({ field_workers: [] })),
       fetchMyPayments(user?.user_id).catch(() => null),
     ])
-      .then(([qRes, fwRes, pRes]) => {
+      .then(([qRes, erRes, fwRes, pRes]) => {
         if (cancelled) return;
-        const items = normalizeArray(qRes, ['queue', 'submissions', 'items']);
+        const items =
+          statusTab === 'edit_requests'
+            ? normalizeArray(qRes, ['requests', 'submissions', 'items'])
+            : normalizeArray(qRes, ['queue', 'submissions', 'items']);
+        const pendingEdits = normalizeArray(erRes, ['requests', 'items']);
         const workers = normalizeArray(fwRes, ['field_workers', 'users', 'items']);
         setQueue(items);
+        setEditRequests(pendingEdits);
         setFieldWorkers(workers);
         if (items.length > 0) {
           const keep = items.find((i) => i.submission_id === selected?.submission_id) || items[0];
@@ -132,6 +154,26 @@ export default function ModeratorDashboard() {
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusTab, selectedWorkerId]);
+
+  const handleEditDecision = async (decision) => {
+    if (!selected) return;
+    setActionBusy(true);
+    setFeedback('');
+    try {
+      if (decision === 'approve') {
+        await moderatorApproveEdit(selected.submission_id, approveNote.trim() || 'Edit approved by Moderator');
+        setFeedback(`✓ Edit unlocked for ${selected.submission_id}! Field worker can now modify & resubmit.`);
+      } else {
+        await moderatorRejectEdit(selected.submission_id, rejectCustomText.trim() || 'Edit request declined');
+        setFeedback(`✕ Edit request rejected for ${selected.submission_id}.`);
+      }
+      await loadQueueAndEarnings(statusTab);
+    } catch (err) {
+      setFeedback(err?.response?.data?.detail || 'Failed to update edit request.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
   const handleApprove = async () => {
     if (!selected) return;
@@ -296,9 +338,25 @@ export default function ModeratorDashboard() {
             }`}
           >
             {t.label}
+            {t.key === 'edit_requests' && editRequests.length > 0 ? ` (${editRequests.length})` : ''}
           </button>
         ))}
       </div>
+
+      {statusTab !== 'edit_requests' && editRequests.length > 0 && (
+        <div className="p-3.5 rounded-xl bg-amber-950/50 border border-amber-600/60 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-amber-200 font-semibold">
+            🔓 <strong>{editRequests.length} field worker edit request(s)</strong> awaiting Moderator approval.
+          </p>
+          <button
+            type="button"
+            onClick={() => setStatusTab('edit_requests')}
+            className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold"
+          >
+            Review Edit Requests →
+          </button>
+        </div>
+      )}
 
       {feedback && (
         <div className="p-3 rounded-xl bg-blue-950/50 border border-blue-700/50 text-blue-200 text-xs font-semibold">
@@ -343,8 +401,14 @@ export default function ModeratorDashboard() {
                       <span className="font-mono">{item.patient_id}</span>
                       <span>{item.district || 'West Bengal'}</span>
                     </div>
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <div className="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
                       <StatusBadge status={item.status} />
+                      <SegmentBadge segment={item.segment} />
+                      {item.edit_request_status === 'pending' && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-900/70 text-amber-200 text-[9px] font-bold uppercase">
+                          Edit Req
+                        </span>
+                      )}
                       <span className="text-[10px] text-slate-500">{formatDateTime(item.created_at)}</span>
                     </div>
                   </button>
@@ -358,7 +422,7 @@ export default function ModeratorDashboard() {
         <div className="lg:col-span-8 rounded-2xl bg-[#111C38] border border-[#23355E] p-5 space-y-5">
           {!selected ? (
             <div className="py-16 text-center text-xs text-slate-400">
-              Select an ASHA / ICDS / CHO submission from the left queue to inspect its 3 photos and approve or reject.
+              Select an ASHA / ICDS / CHO submission from the left queue to inspect its photos and approve or reject.
             </div>
           ) : (
             <>
@@ -366,6 +430,7 @@ export default function ModeratorDashboard() {
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="text-lg font-bold text-white">{selected.patient_name || 'Unnamed Patient'}</h3>
+                    <SegmentBadge segment={selected.segment} />
                     <StatusBadge status={selected.status} />
                     <RoleBadge role={selected.submitter_role} workerType={selected.worker_type} />
                   </div>
@@ -386,6 +451,40 @@ export default function ModeratorDashboard() {
                   </span>
                 )}
               </div>
+
+              {selected.edit_request_status === 'pending' && (
+                <div className="p-4 rounded-xl bg-amber-950/40 border border-amber-500/60 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                      🔓 Field Worker Edit Request Pending Your Approval
+                    </h4>
+                    <span className="text-[10px] text-amber-200 font-mono">
+                      Requested: {formatDateTime(selected.edit_requested_at)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-amber-100">
+                    <strong>Reason:</strong> {selected.edit_request_reason || 'Needs correction'}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => handleEditDecision('approve')}
+                      className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-50"
+                    >
+                      ✓ Approve Edit Request (Unlock Form)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => handleEditDecision('reject')}
+                      className="px-4 py-2 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-xs font-bold disabled:opacity-50"
+                    >
+                      ✕ Decline Edit Request
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Patient Vitals */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -415,8 +514,8 @@ export default function ModeratorDashboard() {
                 </div>
               </div>
 
-              {/* 3 Zoomable Photos */}
-              <ThreePhotoInspector photos={selected.photos || []} />
+              {/* Dynamic 3 or 6 Zoomable Photos */}
+              <ThreePhotoInspector photos={selected.photos || []} segment={selected.segment} />
 
               {/* Review Actions */}
               {isPendingReview ? (

@@ -9,6 +9,7 @@ import {
   getStoredUser,
   saveClinicalNote,
   submitWorkflowRecord,
+  updateSubmission,
   uploadSubmissionPhoto,
   uploadSubmissionReport,
 } from '../services/api';
@@ -16,14 +17,18 @@ import {
   COMORBIDITY_OPTIONS,
   formatDateTime,
   formatRupees,
+  getSegmentMeta,
   normalizeArray,
+  normalizeSegmentKey,
   readFileAsBase64,
+  SCREENING_SEGMENTS,
 } from '../utils/workflowUtils';
 import {
   CoinProtocolBanner,
   PhotoUploadProtocolGrid,
   PipelineTracker,
   RoleBadge,
+  SegmentBadge,
   StatusBadge,
   ThreePhotoInspector,
 } from '../components/WorkflowShared';
@@ -49,6 +54,8 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
   const [mySubmissions, setMySubmissions] = useState([]);
 
   // ── Direct Doctor Submission State ──
+  const [segment, setSegment] = useState('foot_ulcer');
+  const [editingSubId, setEditingSubId] = useState('');
   const [isFollowup, setIsFollowup] = useState(false);
   const [patientId, setPatientId] = useState('');
   const [patientName, setPatientName] = useState('');
@@ -176,6 +183,9 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
     });
   };
 
+  const segMeta = getSegmentMeta(segment);
+  const requiredPhotoCount = segMeta.photoCount;
+
   const ensureSubmissionDraft = async () => {
     if (submissionId) return submissionId;
     if (!patientName.trim() || !patientAge || !patientWeight || !bpSystolic || !bpDiastolic || !bloodSugar) {
@@ -185,6 +195,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
       throw new Error('Please enter the existing Patient ID for a 1-month follow-up.');
     }
     const res = await createSubmission({
+      segment,
       patient_name: patientName.trim(),
       patient_age: Number(patientAge),
       patient_weight_kg: Number(patientWeight),
@@ -254,8 +265,14 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
     setErrorMsg('');
     setSubmitResult(null);
 
-    if (!photosByNumber[1] || !photosByNumber[2] || !photosByNumber[3]) {
-      setErrorMsg('Please upload all 3 standardized photos (Distance, Closer, Even Closer) before submitting.');
+    const neededNums = Array.from({ length: requiredPhotoCount }, (_, i) => i + 1);
+    const missing = neededNums.filter((n) => !photosByNumber[n]);
+    if (missing.length > 0) {
+      setErrorMsg(
+        requiredPhotoCount === 6
+          ? `Please upload all 6 photos (3 Eye + 3 Hand) for ${segMeta.label}. Missing slots: ${missing.join(', ')}.`
+          : 'Please upload all 3 standardized photos (Distance, Closer, Even Closer) before submitting.'
+      );
       return;
     }
     if (!diagnosis.trim()) {
@@ -266,6 +283,23 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
     setSubmitting(true);
     try {
       const subId = await ensureSubmissionDraft();
+      if (editingSubId) {
+        await updateSubmission(subId, {
+          segment,
+          patient_name: patientName.trim(),
+          patient_age: Number(patientAge),
+          patient_weight_kg: Number(patientWeight),
+          bp_systolic: Number(bpSystolic),
+          bp_diastolic: Number(bpDiastolic),
+          blood_sugar: Number(bloodSugar),
+          comorbidities,
+          district: district.trim(),
+          diagnosis: diagnosis.trim(),
+          severity,
+          treatment_needed: treatmentNeeded.trim() || 'Offloading & routine dressing care',
+          medication: medication.trim() || 'Continue prescribed glycemic regimen',
+        });
+      }
       await saveClinicalNote(subId, {
         diagnosis: diagnosis.trim(),
         severity,
@@ -282,6 +316,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
         submission_id: subId,
         patient_id: sub.patient_id || createdPatientId,
       });
+      setEditingSubId('');
       await loadDoctorOverview();
     } catch (err) {
       const msg = err?.response?.data?.detail || err?.message || 'Doctor submission failed.';
@@ -322,7 +357,9 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
 
   const resetDirectForm = () => {
     setSubmissionId('');
+    setEditingSubId('');
     setCreatedPatientId('');
+    setSegment('foot_ulcer');
     setPhotosByNumber({});
     setReports([]);
     setSubmitResult(null);
@@ -339,7 +376,49 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
     setMedication('');
   };
 
-  const uploadedCount = [1, 2, 3].filter((n) => Boolean(photosByNumber[n])).length;
+  const startEditDoctorSubmission = async (item) => {
+    setErrorMsg('');
+    setSubmitResult(null);
+    let full = item;
+    try {
+      const detail = await fetchSubmissionDetail(item.submission_id);
+      if (detail) full = detail.submission ? { ...detail.submission, ...detail } : detail;
+    } catch {
+      // use list record
+    }
+    const segKey = normalizeSegmentKey(full.segment);
+    setEditingSubId(full.submission_id);
+    setSubmissionId(full.submission_id);
+    setCreatedPatientId(full.patient_id || '');
+    setPatientId(full.patient_id || '');
+    setIsFollowup(Boolean(full.is_followup));
+    setSegment(segKey);
+    setPatientName(full.patient_name || '');
+    setPatientAge(full.patient_age !== undefined && full.patient_age !== null ? String(full.patient_age) : '');
+    setPatientWeight(full.patient_weight_kg !== undefined && full.patient_weight_kg !== null ? String(full.patient_weight_kg) : '');
+    setBpSystolic(full.bp_systolic !== undefined && full.bp_systolic !== null ? String(full.bp_systolic) : '');
+    setBpDiastolic(full.bp_diastolic !== undefined && full.bp_diastolic !== null ? String(full.bp_diastolic) : '');
+    setBloodSugar(full.blood_sugar !== undefined && full.blood_sugar !== null ? String(full.blood_sugar) : '');
+    setDistrict(full.district || 'Paschim Medinipur');
+    setComorbidities(Array.isArray(full.comorbidities) ? full.comorbidities : ['Type 2 Diabetes']);
+    setDiagnosis(full.diagnosis || '');
+    if (full.severity) setSeverity(full.severity);
+    setTreatmentNeeded(full.treatment_needed || '');
+    setMedication(full.medication || '');
+    setReports(Array.isArray(full.reports) ? full.reports : []);
+
+    const phMap = {};
+    (full.photos || []).forEach((p, idx) => {
+      const n = Number(p.photo_number || idx + 1);
+      phMap[n] = p;
+    });
+    setPhotosByNumber(phMap);
+    setActiveTab('collect');
+  };
+
+  const uploadedCount = Array.from({ length: requiredPhotoCount }, (_, i) => i + 1).filter((n) =>
+    Boolean(photosByNumber[n])
+  ).length;
 
   return (
     <div className="space-y-6 max-w-7xl font-sans">
@@ -440,23 +519,66 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
             <div className="p-5 rounded-2xl bg-[#111C38] border border-[#23355E] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-bold text-white">Step 1 · Patient Details & Baseline Vitals</h3>
+                  <h3 className="text-sm font-bold text-white">
+                    {editingSubId
+                      ? `Editing Submitted Record (${editingSubId})`
+                      : 'Step 1 · Select Segment & Patient Details'}
+                  </h3>
                   <p className="text-[11px] text-slate-400">
                     {submissionId
-                      ? `Draft: ${submissionId} · Patient ${createdPatientId}`
-                      : 'Enter patient vitals or toggle 1-Month Follow-Up to reuse Patient ID'}
+                      ? `Record: ${submissionId} · Patient ${createdPatientId} · ${segMeta.label} (${requiredPhotoCount} photos)`
+                      : 'Choose screening segment first, then enter patient vitals or toggle 1-Month Follow-Up'}
                   </p>
                 </div>
                 <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0C152E] border border-[#253966] text-xs font-semibold text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={isFollowup}
-                    disabled={Boolean(submissionId)}
+                    disabled={Boolean(submissionId) && !editingSubId}
                     onChange={(e) => setIsFollowup(e.target.checked)}
                     className="rounded text-blue-600"
                   />
                   <span>1-Month Follow-Up Visit</span>
                 </label>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#0C152E] border border-blue-700/50 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-blue-300">
+                    A. Select Screening Segment * ({requiredPhotoCount} Photos Required)
+                  </label>
+                  <SegmentBadge segment={segment} />
+                </div>
+                <select
+                  value={segment}
+                  disabled={Boolean(submissionId) && !editingSubId}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setSegment(next);
+                    const nextLimit = getSegmentMeta(next).photoCount;
+                    if (nextLimit === 3) {
+                      setPhotosByNumber((prev) => {
+                        const trimmed = {};
+                        [1, 2, 3].forEach((n) => {
+                          if (prev[n]) trimmed[n] = prev[n];
+                        });
+                        return trimmed;
+                      });
+                    }
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#091024] border border-[#253966] text-xs font-semibold text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                >
+                  {SCREENING_SEGMENTS.map((seg) => (
+                    <option key={seg.id} value={seg.id}>
+                      {seg.label} — {seg.description}
+                    </option>
+                  ))}
+                </select>
+                {(segment === 'anemia' || segment === 'jaundice') && (
+                  <p className="text-[11px] text-amber-300 font-semibold">
+                    📸 6 Image Slots Active: 3 Eye photos (Distance, Closer, Even Closer) + 3 Hand/Palm photos (Distance, Closer, Even Closer).
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -468,7 +590,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                     <input
                       type="text"
                       value={patientId}
-                      disabled={Boolean(submissionId)}
+                      disabled={Boolean(submissionId) && !editingSubId}
                       onChange={(e) => setPatientId(e.target.value)}
                       placeholder="PAT_KGP_01"
                       className="w-full px-3 py-2 rounded-lg bg-[#0C152E] border border-amber-600/60 text-xs text-white font-mono"
@@ -480,7 +602,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                   <input
                     type="text"
                     value={patientName}
-                    disabled={Boolean(submissionId)}
+                    disabled={Boolean(submissionId) && !editingSubId}
                     onChange={(e) => setPatientName(e.target.value)}
                     placeholder="Patient Name"
                     required
@@ -494,7 +616,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                     min="1"
                     max="120"
                     value={patientAge}
-                    disabled={Boolean(submissionId)}
+                    disabled={Boolean(submissionId) && !editingSubId}
                     onChange={(e) => setPatientAge(e.target.value)}
                     placeholder="58"
                     required
@@ -508,7 +630,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                     step="0.1"
                     min="1"
                     value={patientWeight}
-                    disabled={Boolean(submissionId)}
+                    disabled={Boolean(submissionId) && !editingSubId}
                     onChange={(e) => setPatientWeight(e.target.value)}
                     placeholder="70"
                     required
@@ -520,7 +642,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                   <input
                     type="number"
                     value={bpSystolic}
-                    disabled={Boolean(submissionId)}
+                    disabled={Boolean(submissionId) && !editingSubId}
                     onChange={(e) => setBpSystolic(e.target.value)}
                     placeholder="130"
                     required
@@ -532,7 +654,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                   <input
                     type="number"
                     value={bpDiastolic}
-                    disabled={Boolean(submissionId)}
+                    disabled={Boolean(submissionId) && !editingSubId}
                     onChange={(e) => setBpDiastolic(e.target.value)}
                     placeholder="82"
                     required
@@ -545,7 +667,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                     type="number"
                     step="0.1"
                     value={bloodSugar}
-                    disabled={Boolean(submissionId)}
+                    disabled={Boolean(submissionId) && !editingSubId}
                     onChange={(e) => setBloodSugar(e.target.value)}
                     placeholder="180"
                     required
@@ -557,7 +679,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                   <input
                     type="text"
                     value={district}
-                    disabled={Boolean(submissionId)}
+                    disabled={Boolean(submissionId) && !editingSubId}
                     onChange={(e) => setDistrict(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg bg-[#0C152E] border border-[#253966] text-xs text-white"
                   />
@@ -573,7 +695,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                       <button
                         key={item}
                         type="button"
-                        disabled={Boolean(submissionId)}
+                        disabled={Boolean(submissionId) && !editingSubId}
                         onClick={() => toggleComorbidity(item)}
                         className={`px-3 py-1 rounded-full text-[11px] font-semibold border ${
                           selected
@@ -590,15 +712,17 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
               </div>
             </div>
 
-            {/* Step 2: 3 System Images */}
+            {/* Step 2: 3 or 6 System Images */}
             <div className="p-5 rounded-2xl bg-[#111C38] border border-[#23355E] space-y-4">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-white">
-                    Step 2 · Upload 3 Standardized Photos from System ({uploadedCount}/3)
+                    Step 2 · Upload {requiredPhotoCount} Standardized Photos ({uploadedCount}/{requiredPhotoCount})
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    1. From a distance → 2. Closer → 3. Even closer (coin beside affected area)
+                    {requiredPhotoCount === 6
+                      ? 'Anemia / Jaundice Protocol: 3 Eye photos (1–3) + 3 Hand/Palm photos (4–6)'
+                      : '1. From a distance → 2. Closer → 3. Even closer (coin beside affected area)'}
                   </p>
                 </div>
               </div>
@@ -606,6 +730,7 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
               <CoinProtocolBanner />
 
               <PhotoUploadProtocolGrid
+                segment={segment}
                 photosByNumber={photosByNumber}
                 uploadingMap={uploadingMap}
                 onSelectFile={handleSelectPhoto}
@@ -725,35 +850,49 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                 )}
                 <button
                   type="submit"
-                  disabled={submitting || uploadedCount < 3}
+                  disabled={submitting || uploadedCount < requiredPhotoCount}
                   className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow disabled:opacity-50"
                 >
-                  {submitting ? 'Submitting & Running AI Check…' : 'Submit Record & Run AI Check'}
+                  {submitting
+                    ? 'Submitting & Running AI Check…'
+                    : editingSubId
+                    ? '💾 Save Edited Record & Update'
+                    : 'Submit Record & Run AI Check'}
                 </button>
               </div>
             </div>
           </form>
 
-          {/* Doctor's Recent Direct Submissions */}
+          {/* Doctor's Recent Direct Submissions (Editable anytime by Doctor) */}
           {mySubmissions.length > 0 && (
             <div className="p-5 rounded-2xl bg-[#111C38] border border-[#23355E] space-y-3">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">My Recent Submissions</h3>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">My Recent Submissions (Direct Edit Enabled)</h3>
               <div className="space-y-2">
-                {mySubmissions.slice(0, 6).map((sub) => (
+                {mySubmissions.slice(0, 10).map((sub) => (
                   <div
                     key={sub.submission_id}
                     className="p-3 rounded-xl bg-[#0C152E] border border-[#1E2E54] flex flex-wrap items-center justify-between gap-3"
                   >
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-bold text-white">{sub.patient_name}</span>
+                        <SegmentBadge segment={sub.segment} />
                         <StatusBadge status={sub.status} />
                       </div>
                       <p className="text-[10px] text-slate-400 font-mono mt-0.5">
                         {sub.submission_id} · {sub.patient_id} · {formatDateTime(sub.created_at)}
                       </p>
                     </div>
-                    <PipelineTracker submission={sub} />
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <PipelineTracker submission={sub} />
+                      <button
+                        type="button"
+                        onClick={() => startEditDoctorSubmission(sub)}
+                        className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold"
+                      >
+                        ✏️ Edit Record
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -828,8 +967,9 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                 <>
                   <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#1E2E54] pb-4">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-lg font-bold text-white">{selectedQueueItem.patient_name}</h3>
+                        <SegmentBadge segment={selectedQueueItem.segment} />
                         <RoleBadge role={selectedQueueItem.submitter_role} workerType={selectedQueueItem.worker_type} />
                       </div>
                       <p className="text-xs text-slate-400 mt-0.5">
@@ -864,7 +1004,10 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
                     </div>
                   </div>
 
-                  <ThreePhotoInspector photos={selectedQueueItem.photos || []} />
+                  <ThreePhotoInspector
+                    photos={selectedQueueItem.photos || []}
+                    segment={selectedQueueItem.segment}
+                  />
 
                   <form onSubmit={handleValidateAshaRecord} className="p-4 rounded-xl bg-[#0C152E] border border-blue-700/40 space-y-3">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-blue-300">

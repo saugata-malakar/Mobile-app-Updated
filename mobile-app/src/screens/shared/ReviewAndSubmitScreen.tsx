@@ -90,6 +90,12 @@ export default function ReviewAndSubmitScreen({navigation, route}: Props) {
         <View style={styles.card}>
           <Text style={styles.cardHeading}>Patient Details</Text>
           <Text style={styles.rowText}>
+            Segment:{' '}
+            <Text style={styles.bold}>
+              {(patientDetails.segment || 'foot_ulcer').toUpperCase().replace('_', ' ')} ({photos.length} Photos)
+            </Text>
+          </Text>
+          <Text style={styles.rowText}>
             Name: <Text style={styles.bold}>{patientDetails.patientName}</Text>
           </Text>
           {patientId ? (
@@ -121,9 +127,9 @@ export default function ReviewAndSubmitScreen({navigation, route}: Props) {
           )}
         </View>
 
-        {/* 3 Photo Thumbnails */}
+        {/* Captured Photos Thumbnails */}
         <View style={styles.card}>
-          <Text style={styles.cardHeading}>3 Wound Photos</Text>
+          <Text style={styles.cardHeading}>{photos.length} Standardized Photos</Text>
           <View style={styles.thumbsRow}>
             {photos.map(p => (
               <View key={p.photoNumber} style={styles.thumbWrap}>
@@ -189,10 +195,12 @@ export default function ReviewAndSubmitScreen({navigation, route}: Props) {
           </View>
         )}
 
-        {/* Immutable Warning */}
+        {/* Edit Permissions Notice */}
         <View style={styles.warningBanner}>
           <Text style={styles.warningText}>
-            ⚠ Once submitted, photos cannot be edited
+            {role === 'doctor'
+              ? '✓ As a Doctor, you can edit this submission directly anytime.'
+              : 'ℹ After submission, Field Workers can request Edit approval from their Moderator.'}
           </Text>
         </View>
 
@@ -261,8 +269,8 @@ const styles = StyleSheet.create({
   },
   mutedLine: {fontSize: 13, color: V4_COLORS.mutedText, marginTop: 2},
   bold: {fontWeight: '800', color: '#FFFFFF'},
-  thumbsRow: {flexDirection: 'row', gap: 10},
-  thumbWrap: {flex: 1, alignItems: 'center'},
+  thumbsRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
+  thumbWrap: {width: '31%', alignItems: 'center', marginBottom: 4},
   thumbImg: {width: '100%', height: 84, borderRadius: 10},
   thumbLabel: {
     marginTop: 4,

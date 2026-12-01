@@ -34,7 +34,35 @@ SECRET_KEY = os.getenv("SECRET_KEY", "diabetescare-dev-secret-change-in-prod")
 
 ALLOWED_ROLES = {"doctor", "field_worker", "moderator", "admin", "patient"}
 ALLOWED_WORKER_TYPES = {"ASHA", "ICDS", "CHO"}
+ALLOWED_SEGMENTS = {"skin", "foot_ulcer", "retinopathy", "anemia", "jaundice"}
+SIX_PHOTO_SEGMENTS = {"anemia", "jaundice"}
 PHOTO_TYPE_BY_NUM = {1: "distant", 2: "medium", 3: "close"}
+PHOTO_TYPE_BY_NUM_6 = {
+    1: "eye_distant",
+    2: "eye_closer",
+    3: "eye_closeup",
+    4: "hand_distant",
+    5: "hand_closer",
+    6: "hand_closeup",
+}
+
+
+def _normalize_segment(raw: Optional[str]) -> str:
+    s = str(raw or "foot_ulcer").strip().lower().replace("-", "_").replace(" ", "_")
+    aliases = {
+        "ratinopathy": "retinopathy",
+        "jundice": "jaundice",
+        "footulcer": "foot_ulcer",
+        "diabetic_foot": "foot_ulcer",
+        "dfu": "foot_ulcer",
+    }
+    s = aliases.get(s, s)
+    if s not in ALLOWED_SEGMENTS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid segment '{raw}'. Choose from skin, foot_ulcer, retinopathy, anemia, jaundice.",
+        )
+    return s
 
 DEFAULT_RATES = {
     "doctor_direct": 80.0,
@@ -148,6 +176,7 @@ class WorkflowLoginPayload(BaseModel):
 
 
 class CreateSubmissionPayload(BaseModel):
+    segment: Optional[str] = "foot_ulcer"
     patient_id: Optional[str] = None
     patient_name: Optional[str] = None
     patient_age: Optional[int] = None
@@ -167,6 +196,35 @@ class CreateSubmissionPayload(BaseModel):
     submitted_by_name: Optional[str] = None
     submitter_role: Optional[str] = None
     worker_type: Optional[str] = None
+
+
+class UpdateSubmissionPayload(BaseModel):
+    segment: Optional[str] = None
+    patient_name: Optional[str] = None
+    patient_age: Optional[int] = None
+    patient_weight_kg: Optional[float] = None
+    bp_systolic: Optional[int] = None
+    bp_diastolic: Optional[int] = None
+    patient_bp_systolic: Optional[int] = None
+    patient_bp_diastolic: Optional[int] = None
+    blood_sugar: Optional[float] = None
+    patient_blood_sugar: Optional[float] = None
+    comorbidities: Optional[Any] = None
+    patient_comorbidities: Optional[Any] = None
+    district: Optional[str] = None
+    diagnosis: Optional[str] = None
+    severity: Optional[str] = None
+    treatment_needed: Optional[str] = None
+    medication: Optional[str] = None
+
+
+class RequestEditPayload(BaseModel):
+    reason: str
+
+
+class ModeratorEditDecisionPayload(BaseModel):
+    note: Optional[str] = None
+    reason: Optional[str] = None
 
 
 class ClinicalNotePayload(BaseModel):
@@ -270,6 +328,14 @@ def create_workflow_router(
                     worker_type TEXT,
                     assigned_moderator_id TEXT,
                     assigned_moderator_name TEXT,
+                    segment TEXT DEFAULT 'foot_ulcer',
+                    edit_request_status TEXT,
+                    edit_request_reason TEXT,
+                    edit_requested_at TEXT,
+                    edit_reviewed_by TEXT,
+                    edit_reviewed_at TEXT,
+                    last_edited_at TEXT,
+                    last_edited_by TEXT,
                     status TEXT,
                     is_followup INTEGER DEFAULT 0,
                     original_submission_id TEXT,
@@ -355,9 +421,20 @@ def create_workflow_router(
                     c.execute(f"ALTER TABLE app_users ADD COLUMN {col} TEXT")
 
             sub_cols = {r[1] for r in c.execute("PRAGMA table_info(workflow_submissions)").fetchall()}
-            for col in ("assigned_moderator_id", "assigned_moderator_name"):
+            for col, col_def in (
+                ("assigned_moderator_id", "TEXT"),
+                ("assigned_moderator_name", "TEXT"),
+                ("segment", "TEXT DEFAULT 'foot_ulcer'"),
+                ("edit_request_status", "TEXT"),
+                ("edit_request_reason", "TEXT"),
+                ("edit_requested_at", "TEXT"),
+                ("edit_reviewed_by", "TEXT"),
+                ("edit_reviewed_at", "TEXT"),
+                ("last_edited_at", "TEXT"),
+                ("last_edited_by", "TEXT"),
+            ):
                 if col not in sub_cols:
-                    c.execute(f"ALTER TABLE workflow_submissions ADD COLUMN {col} TEXT")
+                    c.execute(f"ALTER TABLE workflow_submissions ADD COLUMN {col} {col_def}")
 
             # Seed default rates
             for r_key, r_amt in DEFAULT_RATES.items():
@@ -944,6 +1021,7 @@ def create_workflow_router(
             patient_id = f"PAT_KGP_{uuid.uuid4().hex[:6].upper()}"
 
         submission_id = f"SUB_{uuid.uuid4().hex[:10].upper()}"
+        segment = _normalize_segment(payload.segment)
         now_iso = datetime.utcnow().isoformat()
         bp_sys = payload.bp_systolic if payload.bp_systolic is not None else payload.patient_bp_systolic
         bp_dia = payload.bp_diastolic if payload.bp_diastolic is not None else payload.patient_bp_diastolic
@@ -957,15 +1035,15 @@ def create_workflow_router(
                 INSERT INTO workflow_submissions (
                     submission_id, patient_id, submitted_by_user_id, submitted_by_name,
                     submitter_role, worker_type, assigned_moderator_id, assigned_moderator_name,
-                    status, is_followup, original_submission_id,
+                    segment, status, is_followup, original_submission_id,
                     patient_name, patient_age, patient_weight_kg, bp_systolic, bp_diastolic,
                     blood_sugar, comorbidities_json, district, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     submission_id, patient_id, submitter_id, submitter_name,
                     submitter_role, worker_type, assigned_mod_id, assigned_mod_name,
-                    1 if (payload.is_followup or payload.original_submission_id) else 0,
+                    segment, 1 if (payload.is_followup or payload.original_submission_id) else 0,
                     payload.original_submission_id, _clean_str(payload.patient_name),
                     payload.patient_age, payload.patient_weight_kg, bp_sys, bp_dia,
                     sugar, comorb_json, district, now_iso, now_iso,
@@ -973,6 +1051,157 @@ def create_workflow_router(
             )
 
         _execute_all(_insert)
+        return _fetch_submission_full(submission_id)
+
+    @router.put("/api/v1/submissions/{submission_id}")
+    def update_submission(
+        submission_id: str,
+        payload: UpdateSubmissionPayload,
+        authorization: Optional[str] = Header(default=None),
+    ):
+        actor = _require_user(authorization)
+        sub = _fetch_submission_full(submission_id)
+        if not sub:
+            raise HTTPException(status_code=404, detail="Submission not found")
+
+        is_privileged = actor["role"] in ("doctor", "admin")
+        can_worker_edit = (
+            actor["role"] == "field_worker"
+            and sub["submitted_by_user_id"] == actor["user_id"]
+            and (
+                sub["status"] in ("draft", "rejected")
+                or sub.get("edit_request_status") == "approved"
+            )
+        )
+        if not is_privileged and not can_worker_edit:
+            raise HTTPException(
+                status_code=403,
+                detail="Field workers must request and obtain Moderator approval before editing submitted data.",
+            )
+
+        if actor["role"] == "field_worker" and any(
+            v is not None
+            for v in (
+                payload.diagnosis,
+                payload.severity,
+                payload.treatment_needed,
+                payload.medication,
+            )
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Field workers cannot edit clinical diagnosis or medication fields.",
+            )
+
+        updates: List[str] = []
+        params: List[Any] = []
+        trimmed_photo_limit: Optional[int] = None
+
+        if payload.segment is not None:
+            seg = _normalize_segment(payload.segment)
+            updates.append("segment = ?")
+            params.append(seg)
+            if seg not in SIX_PHOTO_SEGMENTS:
+                trimmed_photo_limit = 3
+
+        if payload.patient_name is not None:
+            updates.append("patient_name = ?")
+            params.append(_clean_str(payload.patient_name))
+        if payload.patient_age is not None:
+            updates.append("patient_age = ?")
+            params.append(payload.patient_age)
+        if payload.patient_weight_kg is not None:
+            updates.append("patient_weight_kg = ?")
+            params.append(payload.patient_weight_kg)
+
+        bp_sys = payload.bp_systolic if payload.bp_systolic is not None else payload.patient_bp_systolic
+        bp_dia = payload.bp_diastolic if payload.bp_diastolic is not None else payload.patient_bp_diastolic
+        sugar = payload.blood_sugar if payload.blood_sugar is not None else payload.patient_blood_sugar
+        comorb = payload.comorbidities if payload.comorbidities is not None else payload.patient_comorbidities
+
+        if bp_sys is not None:
+            updates.append("bp_systolic = ?")
+            params.append(bp_sys)
+        if bp_dia is not None:
+            updates.append("bp_diastolic = ?")
+            params.append(bp_dia)
+        if sugar is not None:
+            updates.append("blood_sugar = ?")
+            params.append(sugar)
+        if comorb is not None:
+            updates.append("comorbidities_json = ?")
+            params.append(json.dumps(comorb))
+        if payload.district is not None:
+            updates.append("district = ?")
+            params.append(_clean_str(payload.district))
+
+        if is_privileged:
+            if payload.diagnosis is not None:
+                updates.append("diagnosis = ?")
+                params.append(_clean_str(payload.diagnosis))
+            if payload.severity is not None:
+                updates.append("severity = ?")
+                params.append(_clean_str(payload.severity))
+            if payload.treatment_needed is not None:
+                updates.append("treatment_needed = ?")
+                params.append(_clean_str(payload.treatment_needed))
+            if payload.medication is not None:
+                updates.append("medication = ?")
+                params.append(_clean_str(payload.medication))
+
+        now_iso = datetime.utcnow().isoformat()
+        updates.extend(["last_edited_at = ?", "last_edited_by = ?", "updated_at = ?"])
+        params.extend([now_iso, actor["user_id"], now_iso, submission_id])
+
+        def _update(conn: sqlite3.Connection):
+            conn.execute(
+                f"UPDATE workflow_submissions SET {', '.join(updates)} WHERE submission_id = ?",
+                params,
+            )
+            if trimmed_photo_limit is not None:
+                conn.execute(
+                    "DELETE FROM workflow_photos WHERE submission_id = ? AND photo_number > ?",
+                    (submission_id, trimmed_photo_limit),
+                )
+
+        _execute_all(_update)
+        updated = _fetch_submission_full(submission_id)
+        if updated and updated.get("submitter_role") == "doctor" and updated.get("status") == "accepted":
+            _sync_to_clinical_hub(updated, updated.get("photos") or [])
+        return updated
+
+    @router.post("/api/v1/submissions/{submission_id}/request-edit")
+    def request_submission_edit(
+        submission_id: str,
+        payload: RequestEditPayload,
+        authorization: Optional[str] = Header(default=None),
+    ):
+        actor = _require_user(authorization, allowed_roles={"field_worker", "admin"})
+        sub = _fetch_submission_full(submission_id)
+        if not sub:
+            raise HTTPException(status_code=404, detail="Submission not found")
+        if actor["role"] == "field_worker" and sub["submitted_by_user_id"] != actor["user_id"]:
+            raise HTTPException(status_code=403, detail="You can only request edits for your own submissions")
+        reason = _clean_str(payload.reason)
+        if not reason:
+            raise HTTPException(status_code=400, detail="Please enter a reason for requesting an edit")
+
+        now_iso = datetime.utcnow().isoformat()
+
+        def _mark(conn: sqlite3.Connection):
+            conn.execute(
+                """
+                UPDATE workflow_submissions
+                SET edit_request_status = 'pending',
+                    edit_request_reason = ?,
+                    edit_requested_at = ?,
+                    updated_at = ?
+                WHERE submission_id = ?
+                """,
+                (reason, now_iso, now_iso, submission_id),
+            )
+
+        _execute_all(_mark)
         return _fetch_submission_full(submission_id)
 
     @router.post("/api/v1/submissions/{submission_id}/photos", status_code=status.HTTP_201_CREATED)
@@ -985,6 +1214,11 @@ def create_workflow_router(
         sub = _fetch_submission_full(submission_id)
         if not sub:
             raise HTTPException(status_code=404, detail="Submission not found")
+
+        segment = (sub.get("segment") or "foot_ulcer").strip().lower()
+        is_six_photo = segment in SIX_PHOTO_SEGMENTS
+        allowed_nums = PHOTO_TYPE_BY_NUM_6 if is_six_photo else PHOTO_TYPE_BY_NUM
+        max_num = 6 if is_six_photo else 3
 
         content_type = request.headers.get("content-type", "")
         raw_bytes: bytes = b""
@@ -999,7 +1233,7 @@ def create_workflow_router(
             raw_bytes = await file_field.read()
             pn_raw = form.get("photo_number")
             if pn_raw is None:
-                raise HTTPException(status_code=400, detail="photo_number (1, 2, or 3) is required")
+                raise HTTPException(status_code=400, detail=f"photo_number (1..{max_num}) is required")
             photo_number = int(pn_raw)
             photo_type = form.get("photo_type")
         else:
@@ -1015,16 +1249,19 @@ def create_workflow_router(
             except Exception:
                 raise HTTPException(status_code=400, detail="Invalid base64 image data")
             if body.get("photo_number") is None:
-                raise HTTPException(status_code=400, detail="photo_number (1, 2, or 3) is required")
+                raise HTTPException(status_code=400, detail=f"photo_number (1..{max_num}) is required")
             photo_number = int(body["photo_number"])
             photo_type = body.get("photo_type")
 
-        if photo_number not in PHOTO_TYPE_BY_NUM:
-            raise HTTPException(status_code=400, detail="photo_number must be 1, 2, or 3")
+        if photo_number not in allowed_nums:
+            raise HTTPException(
+                status_code=400,
+                detail=f"photo_number must be 1..{max_num} for segment '{segment}'",
+            )
         if not raw_bytes:
             raise HTTPException(status_code=400, detail="Uploaded photo is empty")
 
-        resolved_type = (photo_type or PHOTO_TYPE_BY_NUM[photo_number]).strip().lower()
+        resolved_type = (photo_type or allowed_nums[photo_number]).strip().lower()
         nparr = np.frombuffer(raw_bytes, np.uint8)
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
         if img is None:
@@ -1255,7 +1492,11 @@ def create_workflow_router(
         sub = _fetch_submission_full(submission_id)
         if not sub:
             raise HTTPException(status_code=404, detail="Submission not found")
-        if sub["status"] not in ("draft", "rejected"):
+        if (
+            sub["status"] not in ("draft", "rejected")
+            and sub.get("edit_request_status") != "approved"
+            and sub.get("submitter_role") != "doctor"
+        ):
             raise HTTPException(status_code=400, detail=f"Submission already in status '{sub['status']}'")
 
         now_iso = datetime.utcnow().isoformat()
@@ -1277,10 +1518,15 @@ def create_workflow_router(
             _execute_all(_save_inline)
             sub = _fetch_submission_full(submission_id)
 
+        seg = (sub.get("segment") or "foot_ulcer").strip().lower()
+        required_nums = {1, 2, 3, 4, 5, 6} if seg in SIX_PHOTO_SEGMENTS else {1, 2, 3}
         photos = sub["photos"]
         photo_nums = {p["photo_number"] for p in photos}
-        if not {1, 2, 3}.issubset(photo_nums):
-            reason = f"All 3 photos (distance, closer, even closer) are required; uploaded {sorted(photo_nums)}"
+        if not required_nums.issubset(photo_nums):
+            req_count = len(required_nums)
+            reason = (
+                f"All {req_count} photos are required for segment '{seg}'; uploaded {sorted(photo_nums)}"
+            )
             def _fail_count(conn: sqlite3.Connection):
                 conn.execute(
                     """
@@ -1327,6 +1573,8 @@ def create_workflow_router(
         finally:
             conn.close()
 
+        next_edit_state = "completed" if sub.get("edit_request_status") == "approved" else sub.get("edit_request_status")
+
         if sub["submitter_role"] == "doctor":
             def _accept_doc(conn: sqlite3.Connection):
                 conn.execute(
@@ -1334,12 +1582,13 @@ def create_workflow_router(
                     UPDATE workflow_submissions
                     SET status = 'accepted', ai_quality_passed = 1, ai_quality_score = ?,
                         ai_rejection_reason = NULL, doctor_id = ?, doctor_name = ?,
-                        doctor_completed_at = ?, updated_at = ?
+                        doctor_completed_at = COALESCE(doctor_completed_at, ?),
+                        edit_request_status = ?, updated_at = ?
                     WHERE submission_id = ?
                     """,
                     (
                         quality_score, sub["submitted_by_user_id"], sub["submitted_by_name"],
-                        now_iso, now_iso, submission_id,
+                        now_iso, next_edit_state, now_iso, submission_id,
                     ),
                 )
             _execute_all(_accept_doc)
@@ -1360,10 +1609,10 @@ def create_workflow_router(
                     """
                     UPDATE workflow_submissions
                     SET status = 'ai_reviewed', ai_quality_passed = 1, ai_quality_score = ?,
-                        ai_rejection_reason = NULL, updated_at = ?
+                        ai_rejection_reason = NULL, edit_request_status = ?, updated_at = ?
                     WHERE submission_id = ?
                     """,
-                    (quality_score, now_iso, submission_id),
+                    (quality_score, next_edit_state, now_iso, submission_id),
                 )
             _execute_all(_ai_asha)
             return _fetch_submission_full(submission_id)
@@ -1569,6 +1818,110 @@ def create_workflow_router(
             )
 
         _execute_all(_reject)
+        return _fetch_submission_full(submission_id)
+
+    @router.get("/api/v1/moderator/edit-requests")
+    def moderator_edit_requests(
+        status_filter: str = Query(default="pending", alias="status"),
+        authorization: Optional[str] = Header(default=None),
+    ):
+        actor = _require_user(authorization, allowed_roles={"moderator", "admin"})
+        conn = _connect(_primary_db())
+        try:
+            sql = """
+                SELECT ws.submission_id
+                FROM workflow_submissions ws
+                LEFT JOIN app_users u ON ws.submitted_by_user_id = u.user_id
+                WHERE ws.submitter_role = 'field_worker'
+                  AND COALESCE(ws.edit_request_status, '') != ''
+            """
+            params: List[Any] = []
+            if actor["role"] == "moderator":
+                sql += """
+                  AND (
+                      LOWER(COALESCE(ws.assigned_moderator_id, u.assigned_moderator_id, '')) = LOWER(?)
+                      OR COALESCE(ws.assigned_moderator_id, u.assigned_moderator_id, '') = ''
+                  )
+                """
+                params.append(actor["user_id"])
+            if status_filter and status_filter != "all":
+                sql += " AND LOWER(ws.edit_request_status) = LOWER(?)"
+                params.append(status_filter.strip())
+            sql += " ORDER BY CASE WHEN ws.edit_request_status = 'pending' THEN 0 ELSE 1 END, COALESCE(ws.edit_requested_at, ws.updated_at) DESC"
+            rows = conn.execute(sql, params).fetchall()
+        finally:
+            conn.close()
+        items = [_fetch_submission_full(r["submission_id"]) for r in rows]
+        return {"requests": [i for i in items if i is not None]}
+
+    @router.post("/api/v1/moderator/{submission_id}/edit-approve")
+    def moderator_approve_edit_request(
+        submission_id: str,
+        payload: Optional[ModeratorEditDecisionPayload] = Body(default=None),
+        authorization: Optional[str] = Header(default=None),
+    ):
+        mod = _require_user(authorization, allowed_roles={"moderator", "admin"})
+        sub = _fetch_submission_full(submission_id)
+        if not sub:
+            raise HTTPException(status_code=404, detail="Submission not found")
+        if mod["role"] == "moderator":
+            owner_mod = sub.get("assigned_moderator_id")
+            if owner_mod and owner_mod.lower() != mod["user_id"].lower():
+                raise HTTPException(status_code=403, detail="This submission belongs to a field worker assigned to another moderator")
+
+        now_iso = datetime.utcnow().isoformat()
+        note = _clean_str(payload.note) if payload else None
+
+        def _approve_edit(conn: sqlite3.Connection):
+            conn.execute(
+                """
+                UPDATE workflow_submissions
+                SET edit_request_status = 'approved',
+                    edit_reviewed_by = ?,
+                    edit_reviewed_at = ?,
+                    moderator_note = COALESCE(?, moderator_note),
+                    updated_at = ?
+                WHERE submission_id = ?
+                """,
+                (mod["full_name"], now_iso, note, now_iso, submission_id),
+            )
+
+        _execute_all(_approve_edit)
+        return _fetch_submission_full(submission_id)
+
+    @router.post("/api/v1/moderator/{submission_id}/edit-reject")
+    def moderator_reject_edit_request(
+        submission_id: str,
+        payload: Optional[ModeratorEditDecisionPayload] = Body(default=None),
+        authorization: Optional[str] = Header(default=None),
+    ):
+        mod = _require_user(authorization, allowed_roles={"moderator", "admin"})
+        sub = _fetch_submission_full(submission_id)
+        if not sub:
+            raise HTTPException(status_code=404, detail="Submission not found")
+        if mod["role"] == "moderator":
+            owner_mod = sub.get("assigned_moderator_id")
+            if owner_mod and owner_mod.lower() != mod["user_id"].lower():
+                raise HTTPException(status_code=403, detail="This submission belongs to a field worker assigned to another moderator")
+
+        now_iso = datetime.utcnow().isoformat()
+        reason = _clean_str(payload.reason if payload else None) or _clean_str(payload.note if payload else None) or "Edit request declined"
+
+        def _reject_edit(conn: sqlite3.Connection):
+            conn.execute(
+                """
+                UPDATE workflow_submissions
+                SET edit_request_status = 'rejected',
+                    edit_reviewed_by = ?,
+                    edit_reviewed_at = ?,
+                    moderator_note = ?,
+                    updated_at = ?
+                WHERE submission_id = ?
+                """,
+                (mod["full_name"], now_iso, reason, now_iso, submission_id),
+            )
+
+        _execute_all(_reject_edit)
         return _fetch_submission_full(submission_id)
 
     # ── 4. Doctor Validation Queue (ASHA/ICDS/CHO records) ────────────────────

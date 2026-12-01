@@ -885,8 +885,13 @@ const styles = StyleSheet.create({
     borderColor: V4_COLORS.cardBorder,
   },
   modalTitle: {color: V4_COLORS.text, fontWeight: '900', fontSize: 18},
-  modalPhotos: {flexDirection: 'row', gap: 8, marginTop: 12},
-  modalPhotoImg: {flex: 1, height: 95, borderRadius: 10},
+  modalPhotos: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+  },
+  modalPhotoImg: {width: '31%', height: 90, borderRadius: 10},
   overrideRow: {flexDirection: 'row', gap: 10, marginTop: 16},
   overrideBtn: {
     flex: 1,

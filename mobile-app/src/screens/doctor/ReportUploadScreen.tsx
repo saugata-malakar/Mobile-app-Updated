@@ -58,9 +58,22 @@ export default function ReportUploadScreen({navigation, route}: Props) {
     patientId?: string;
     patientDetails: PatientDetailsDraft;
     photos: CapturedPhoto[];
+    editMode?: boolean;
+    existingSubmission?: any;
   };
 
-  const [reports, setReports] = useState<MedicalReportFile[]>([]);
+  const [reports, setReports] = useState<MedicalReportFile[]>(() =>
+    Array.isArray(params.existingSubmission?.reports)
+      ? params.existingSubmission.reports.map((r: any) => ({
+          id: r.report_id || String(Math.random()),
+          fileName: r.file_name || 'report',
+          uri: r.file_url || '',
+          mimeType: r.file_type,
+          uploaded: true,
+          fileUrl: r.file_url,
+        }))
+      : [],
+  );
   const [busy, setBusy] = useState(false);
 
   const attachAsset = async (asset?: Asset) => {
@@ -155,6 +168,8 @@ export default function ReportUploadScreen({navigation, route}: Props) {
       patientDetails: params.patientDetails,
       photos: params.photos,
       reports: attached,
+      editMode: params.editMode,
+      existingSubmission: params.existingSubmission,
     });
   };
 

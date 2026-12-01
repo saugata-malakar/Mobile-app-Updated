@@ -53,12 +53,16 @@ export type RootStackParamList = {
     role: AppRole;
     isFollowup?: boolean;
     patientId?: string;
+    editMode?: boolean;
+    existingSubmission?: SubmissionRecord;
   };
   ThreePhotoCapture: {
     role: AppRole;
     submissionId?: string;
     patientId?: string;
     patientDetails?: PatientDetailsDraft;
+    editMode?: boolean;
+    existingSubmission?: SubmissionRecord;
   };
   ReportUpload: {
     role: AppRole;
@@ -66,6 +70,8 @@ export type RootStackParamList = {
     patientId?: string;
     patientDetails: PatientDetailsDraft;
     photos: CapturedPhoto[];
+    editMode?: boolean;
+    existingSubmission?: SubmissionRecord;
   };
   ClinicalNote: {
     mode?: 'own' | 'validate';
@@ -75,6 +81,8 @@ export type RootStackParamList = {
     patientDetails?: PatientDetailsDraft;
     photos?: CapturedPhoto[];
     reports?: MedicalReportFile[];
+    editMode?: boolean;
+    existingSubmission?: SubmissionRecord;
   };
   ReviewAndSubmit: {
     role: AppRole;
@@ -84,6 +92,8 @@ export type RootStackParamList = {
     photos: CapturedPhoto[];
     reports?: MedicalReportFile[];
     clinicalNote?: ClinicalNoteDraft;
+    editMode?: boolean;
+    existingSubmission?: SubmissionRecord;
   };
   SubmissionResult: {
     role: AppRole;

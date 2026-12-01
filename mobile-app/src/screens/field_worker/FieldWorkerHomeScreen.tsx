@@ -20,8 +20,15 @@ import {getAuthSession, logoutV4} from '../../services/authService';
 import {
   getMyPayments,
   getMySubmissions,
+  getSubmissionDetail,
+  requestSubmissionEdit,
 } from '../../services/v4WorkflowService';
-import {formatShortDate, statusBadgeInfo, V4_COLORS} from '../../theme/v4Theme';
+import {
+  formatShortDate,
+  getSegmentMeta,
+  statusBadgeInfo,
+  V4_COLORS,
+} from '../../theme/v4Theme';
 
 type Props = {
   navigation: NativeStackNavigationProp<any>;
@@ -36,6 +43,11 @@ export default function FieldWorkerHomeScreen({navigation}: Props) {
 
   const [followupModalOpen, setFollowupModalOpen] = useState(false);
   const [followupPatientId, setFollowupPatientId] = useState('');
+  const [editReqTarget, setEditReqTarget] = useState<SubmissionRecord | null>(
+    null,
+  );
+  const [editReqReason, setEditReqReason] = useState('');
+  const [editReqBusy, setEditReqBusy] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     const session = await getAuthSession();
@@ -91,6 +103,55 @@ export default function FieldWorkerHomeScreen({navigation}: Props) {
     });
   };
 
+  const openEditRecord = async (item: SubmissionRecord) => {
+    try {
+      const full = await getSubmissionDetail(item.submission_id);
+      navigation.navigate('PatientDetailsForm', {
+        role: 'field_worker',
+        isFollowup: Boolean(full.is_followup),
+        editMode: true,
+        existingSubmission: full,
+      });
+    } catch (e: any) {
+      Alert.alert(
+        'Cannot Open Edit',
+        e?.response?.data?.detail || e?.message || 'Failed to load record.',
+      );
+    }
+  };
+
+  const submitEditRequest = async () => {
+    if (!editReqTarget) {
+      return;
+    }
+    const reason = editReqReason.trim();
+    if (reason.length < 3) {
+      Alert.alert(
+        'Reason Required',
+        'Please describe why this record needs to be edited.',
+      );
+      return;
+    }
+    setEditReqBusy(true);
+    try {
+      await requestSubmissionEdit(editReqTarget.submission_id, reason);
+      Alert.alert(
+        'Edit Request Sent',
+        'Your moderator has been notified. Once approved, this record will unlock for editing.',
+      );
+      setEditReqTarget(null);
+      setEditReqReason('');
+      loadDashboard();
+    } catch (e: any) {
+      Alert.alert(
+        'Request Failed',
+        e?.response?.data?.detail || e?.message || 'Could not submit request.',
+      );
+    } finally {
+      setEditReqBusy(false);
+    }
+  };
+
   const workerPrefix = user?.workerType || 'ASHA';
   const displayName = user?.fullName || 'Field Worker';
 
@@ -138,9 +199,9 @@ export default function FieldWorkerHomeScreen({navigation}: Props) {
         {/* Payment / Protocol Banner */}
         <View style={styles.noticeBanner}>
           <Text style={styles.noticeText}>
-            Intake Protocol: Collect patient details + 3 wound photos. Do not
-            enter diagnosis or medication — the doctor completes that after
-            moderator review.
+            Intake Protocol: Select Screening Segment, collect vitals &amp; guided
+            photos (3 photos, or 6 for Anemia / Jaundice). Post-submission edits
+            require Moderator approval.
           </Text>
         </View>
 
@@ -156,7 +217,7 @@ export default function FieldWorkerHomeScreen({navigation}: Props) {
             }>
             <Text style={styles.actionIcon}>➕</Text>
             <Text style={styles.actionTitle}>New Patient Record</Text>
-            <Text style={styles.actionSub}>Vitals + 3 guided photos</Text>
+            <Text style={styles.actionSub}>Segment + guided photos</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -181,6 +242,13 @@ export default function FieldWorkerHomeScreen({navigation}: Props) {
         ) : (
           submissions.map(item => {
             const badge = statusBadgeInfo(item.status);
+            const seg = getSegmentMeta(item.segment);
+            const editSt = item.edit_request_status;
+            const canDirectEdit =
+              item.status === 'draft' ||
+              item.status === 'rejected' ||
+              editSt === 'approved';
+            const isPendingEdit = editSt === 'pending';
             return (
               <View key={item.submission_id} style={styles.subCard}>
                 <View style={styles.subTop}>
@@ -189,7 +257,8 @@ export default function FieldWorkerHomeScreen({navigation}: Props) {
                       {item.patient_name || 'Patient'} · {item.patient_id}
                     </Text>
                     <Text style={styles.subMeta}>
-                      Age {item.patient_age ?? '—'} · BP{' '}
+                      {seg.label} ({seg.photoCount} photos) · Age{' '}
+                      {item.patient_age ?? '—'} · BP{' '}
                       {item.bp_systolic ?? item.patient_bp_systolic ?? '—'}/
                       {item.bp_diastolic ?? item.patient_bp_diastolic ?? '—'} ·
                       Sugar{' '}
@@ -202,14 +271,55 @@ export default function FieldWorkerHomeScreen({navigation}: Props) {
                     </Text>
                   </View>
                 </View>
-                <Text style={styles.subTime}>
-                  {formatShortDate(item.created_at)}
-                  {item.ai_rejection_reason
-                    ? ` · AI: ${item.ai_rejection_reason}`
-                    : item.moderator_note
-                    ? ` · Moderator: ${item.moderator_note}`
-                    : ''}
-                </Text>
+                <View style={styles.subFooterRow}>
+                  <Text style={styles.subTime}>
+                    {formatShortDate(item.created_at)}
+                    {editSt === 'approved' ? ' · Unlocked for edit' : ''}
+                    {editSt === 'pending' ? ' · Edit request pending' : ''}
+                    {editSt === 'rejected' ? ' · Edit declined' : ''}
+                    {item.ai_rejection_reason
+                      ? ` · AI: ${item.ai_rejection_reason}`
+                      : item.moderator_note
+                      ? ` · Moderator: ${item.moderator_note}`
+                      : ''}
+                  </Text>
+                  {canDirectEdit ? (
+                    <TouchableOpacity
+                      style={[
+                        styles.editActionBtn,
+                        {backgroundColor: 'rgba(16, 185, 129, 0.2)', borderColor: 'rgba(16, 185, 129, 0.5)'},
+                      ]}
+                      onPress={() => openEditRecord(item)}>
+                      <Text style={[styles.editActionText, {color: '#6EE7B7'}]}>
+                        ✏️ Edit &amp; Resubmit
+                      </Text>
+                    </TouchableOpacity>
+                  ) : isPendingEdit ? (
+                    <View
+                      style={[
+                        styles.editActionBtn,
+                        {backgroundColor: 'rgba(245, 158, 11, 0.16)', borderColor: 'rgba(245, 158, 11, 0.4)'},
+                      ]}>
+                      <Text style={[styles.editActionText, {color: '#FCD34D'}]}>
+                        ⏳ Awaiting Moderator
+                      </Text>
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      style={[
+                        styles.editActionBtn,
+                        {backgroundColor: 'rgba(59, 130, 246, 0.18)', borderColor: 'rgba(59, 130, 246, 0.45)'},
+                      ]}
+                      onPress={() => {
+                        setEditReqTarget(item);
+                        setEditReqReason('');
+                      }}>
+                      <Text style={[styles.editActionText, {color: '#93C5FD'}]}>
+                        🔓 Request Edit
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
               </View>
             );
           })
@@ -246,6 +356,48 @@ export default function FieldWorkerHomeScreen({navigation}: Props) {
                 style={[styles.modalBtn, {backgroundColor: V4_COLORS.primary}]}
                 onPress={startFollowupPhotos}>
                 <Text style={styles.modalBtnText}>Go to Photos →</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Request Edit from Moderator Modal */}
+      <Modal
+        visible={Boolean(editReqTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditReqTarget(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Request Edit from Moderator</Text>
+            <Text style={styles.modalSub}>
+              {editReqTarget?.patient_name || 'Patient'} (
+              {editReqTarget?.patient_id}) · Explain why you need to update
+              vitals, segment, or photos.
+            </Text>
+            <TextInput
+              value={editReqReason}
+              onChangeText={setEditReqReason}
+              multiline
+              placeholder="e.g. Re-taking blurred eye photo or correcting blood sugar reading..."
+              placeholderTextColor="rgba(148,163,184,0.75)"
+              style={[styles.modalInput, {minHeight: 82, textAlignVertical: 'top'}]}
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[styles.modalBtn, {backgroundColor: '#334155'}]}
+                onPress={() => setEditReqTarget(null)}
+                disabled={editReqBusy}>
+                <Text style={styles.modalBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalBtn, {backgroundColor: V4_COLORS.primary}]}
+                onPress={submitEditRequest}
+                disabled={editReqBusy}>
+                <Text style={styles.modalBtnText}>
+                  {editReqBusy ? 'Sending...' : 'Send Request →'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -392,4 +544,18 @@ const styles = StyleSheet.create({
   modalActions: {flexDirection: 'row', justifyContent: 'flex-end', gap: 10},
   modalBtn: {paddingHorizontal: 16, paddingVertical: 11, borderRadius: 10},
   modalBtnText: {color: '#FFFFFF', fontWeight: '800', fontSize: 13},
+  subFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 8,
+  },
+  editActionBtn: {
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  editActionText: {fontSize: 11, fontWeight: '800'},
 });

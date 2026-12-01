@@ -51,13 +51,18 @@ export default function ClinicalNoteScreen({navigation, route}: Props) {
     patientDetails?: PatientDetailsDraft;
     photos?: CapturedPhoto[];
     reports?: MedicalReportFile[];
+    editMode?: boolean;
+    existingSubmission?: any;
   };
 
+  const existing = params.existingSubmission;
   const mode = params.mode || 'own';
-  const [noteText, setNoteText] = useState('');
-  const [severity, setSeverity] = useState('Moderate');
-  const [treatmentNeeded, setTreatmentNeeded] = useState('');
-  const [medication, setMedication] = useState('');
+  const [noteText, setNoteText] = useState(existing?.diagnosis || '');
+  const [severity, setSeverity] = useState(existing?.severity || 'Moderate');
+  const [treatmentNeeded, setTreatmentNeeded] = useState(
+    existing?.treatment_needed || '',
+  );
+  const [medication, setMedication] = useState(existing?.medication || '');
   const [busy, setBusy] = useState(false);
 
   const appendChip = (chip: string) => {
@@ -113,6 +118,8 @@ export default function ClinicalNoteScreen({navigation, route}: Props) {
         photos: params.photos || [],
         reports: params.reports || [],
         clinicalNote: draft,
+        editMode: params.editMode,
+        existingSubmission: params.existingSubmission,
       });
     } catch (err: any) {
       Alert.alert(

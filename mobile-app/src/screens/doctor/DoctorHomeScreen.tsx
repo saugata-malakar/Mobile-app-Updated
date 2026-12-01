@@ -21,8 +21,14 @@ import {
   getDoctorQueue,
   getMyPayments,
   getMySubmissions,
+  getSubmissionDetail,
 } from '../../services/v4WorkflowService';
-import {formatShortDate, statusBadgeInfo, V4_COLORS} from '../../theme/v4Theme';
+import {
+  formatShortDate,
+  getSegmentMeta,
+  statusBadgeInfo,
+  V4_COLORS,
+} from '../../theme/v4Theme';
 
 type Props = {
   navigation: NativeStackNavigationProp<any>;
@@ -38,6 +44,7 @@ export default function DoctorHomeScreen({navigation}: Props) {
 
   const [followupModalOpen, setFollowupModalOpen] = useState(false);
   const [followupPatientId, setFollowupPatientId] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
     const session = await getAuthSession();
@@ -95,6 +102,26 @@ export default function DoctorHomeScreen({navigation}: Props) {
     });
   };
 
+  const openEditRecord = async (item: SubmissionRecord) => {
+    setEditingId(item.submission_id);
+    try {
+      const full = await getSubmissionDetail(item.submission_id);
+      navigation.navigate('PatientDetailsForm', {
+        role: 'doctor',
+        isFollowup: Boolean(full.is_followup),
+        editMode: true,
+        existingSubmission: full,
+      });
+    } catch (e: any) {
+      Alert.alert(
+        'Cannot Open Edit',
+        e?.response?.data?.detail || e?.message || 'Failed to load submission.',
+      );
+    } finally {
+      setEditingId(null);
+    }
+  };
+
   const displayName = (user?.fullName || 'Doctor').replace(/^Dr\.?\s+/i, '');
 
   return (
@@ -149,7 +176,7 @@ export default function DoctorHomeScreen({navigation}: Props) {
             }>
             <Text style={styles.actionIcon}>➕</Text>
             <Text style={styles.actionTitle}>New Patient Record</Text>
-            <Text style={styles.actionSub}>Vitals + 3 photos + note</Text>
+            <Text style={styles.actionSub}>Segment + photos + note</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -207,6 +234,7 @@ export default function DoctorHomeScreen({navigation}: Props) {
         ) : (
           submissions.map(item => {
             const badge = statusBadgeInfo(item.status);
+            const seg = getSegmentMeta(item.segment);
             return (
               <View key={item.submission_id} style={styles.subCard}>
                 <View style={styles.subTop}>
@@ -215,7 +243,8 @@ export default function DoctorHomeScreen({navigation}: Props) {
                       {item.patient_name || 'Patient'} · {item.patient_id}
                     </Text>
                     <Text style={styles.subMeta}>
-                      Age {item.patient_age ?? '—'} · BP{' '}
+                      {seg.label} ({seg.photoCount} photos) · Age{' '}
+                      {item.patient_age ?? '—'} · BP{' '}
                       {item.bp_systolic ?? item.patient_bp_systolic ?? '—'}/
                       {item.bp_diastolic ?? item.patient_bp_diastolic ?? '—'} ·
                       Sugar{' '}
@@ -228,12 +257,25 @@ export default function DoctorHomeScreen({navigation}: Props) {
                     </Text>
                   </View>
                 </View>
-                <Text style={styles.subTime}>
-                  {formatShortDate(item.created_at)}
-                  {item.ai_rejection_reason
-                    ? ` · Reason: ${item.ai_rejection_reason}`
-                    : ''}
-                </Text>
+                <View style={styles.subFooterRow}>
+                  <Text style={styles.subTime}>
+                    {formatShortDate(item.created_at)}
+                    {item.last_edited_at ? ' · Edited' : ''}
+                    {item.ai_rejection_reason
+                      ? ` · Reason: ${item.ai_rejection_reason}`
+                      : ''}
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.editRecBtn}
+                    disabled={editingId === item.submission_id}
+                    onPress={() => openEditRecord(item)}>
+                    <Text style={styles.editRecBtnText}>
+                      {editingId === item.submission_id
+                        ? 'Opening...'
+                        : '✏️ Edit Record'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             );
           })
@@ -446,4 +488,20 @@ const styles = StyleSheet.create({
   modalActions: {flexDirection: 'row', justifyContent: 'flex-end', gap: 10},
   modalBtn: {paddingHorizontal: 16, paddingVertical: 11, borderRadius: 10},
   modalBtnText: {color: '#FFFFFF', fontWeight: '800', fontSize: 13},
+  subFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 8,
+  },
+  editRecBtn: {
+    backgroundColor: 'rgba(59, 130, 246, 0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.45)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  editRecBtnText: {color: '#93C5FD', fontSize: 11, fontWeight: '800'},
 });

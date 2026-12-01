@@ -3,21 +3,28 @@ import {
   createSubmission,
   fetchMyPayments,
   fetchMySubmissions,
+  fetchSubmissionDetail,
   getStoredUser,
+  requestSubmissionEdit,
   submitWorkflowRecord,
+  updateSubmission,
   uploadSubmissionPhoto,
 } from '../services/api';
 import {
   COMORBIDITY_OPTIONS,
   formatDateTime,
   formatRupees,
+  getSegmentMeta,
   normalizeArray,
+  normalizeSegmentKey,
   readFileAsBase64,
+  SCREENING_SEGMENTS,
 } from '../utils/workflowUtils';
 import {
   CoinProtocolBanner,
   PhotoUploadProtocolGrid,
   PipelineTracker,
+  SegmentBadge,
   StatusBadge,
 } from '../components/WorkflowShared';
 
@@ -29,7 +36,9 @@ export default function FieldCollectorPortal() {
   const [mySubmissions, setMySubmissions] = useState([]);
   const [earnings, setEarnings] = useState({ total_earned: 0, paid: 0, pending: 0 });
 
-  // Patient Details Form
+  // Segment & Patient Details Form
+  const [segment, setSegment] = useState('foot_ulcer');
+  const [editingSubId, setEditingSubId] = useState('');
   const [isFollowup, setIsFollowup] = useState(false);
   const [patientId, setPatientId] = useState('');
   const [patientName, setPatientName] = useState('');
@@ -49,6 +58,15 @@ export default function FieldCollectorPortal() {
   const [submitting, setSubmitting] = useState(false);
   const [submitResult, setSubmitResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Edit Request Modal / Inline State
+  const [editReqTarget, setEditReqTarget] = useState(null);
+  const [editReqReason, setEditReqReason] = useState('');
+  const [editReqBusy, setEditReqBusy] = useState(false);
+  const [historyNotice, setHistoryNotice] = useState('');
+
+  const segMeta = getSegmentMeta(segment);
+  const requiredPhotoCount = segMeta.photoCount;
 
   const loadHistoryAndEarnings = async () => {
     try {
@@ -153,14 +171,33 @@ export default function FieldCollectorPortal() {
     setErrorMsg('');
     setSubmitResult(null);
 
-    if (!photosByNumber[1] || !photosByNumber[2] || !photosByNumber[3]) {
-      setErrorMsg('All 3 photos (1. Distance, 2. Closer, 3. Even Closer) must be uploaded before submitting.');
+    const neededNums = Array.from({ length: requiredPhotoCount }, (_, i) => i + 1);
+    const missing = neededNums.filter((n) => !photosByNumber[n]);
+    if (missing.length > 0) {
+      setErrorMsg(
+        requiredPhotoCount === 6
+          ? `All 6 photos (3 Eye + 3 Hand) are required for ${segMeta.label}. Missing slots: ${missing.join(', ')}.`
+          : 'All 3 photos (1. Distance, 2. Closer, 3. Even Closer) must be uploaded before submitting.'
+      );
       return;
     }
 
     setSubmitting(true);
     try {
       const subId = await ensureSubmissionDraft();
+      if (editingSubId) {
+        await updateSubmission(subId, {
+          segment,
+          patient_name: patientName.trim(),
+          patient_age: Number(patientAge),
+          patient_weight_kg: Number(patientWeight),
+          bp_systolic: Number(bpSystolic),
+          bp_diastolic: Number(bpDiastolic),
+          blood_sugar: Number(bloodSugar),
+          comorbidities,
+          district: district.trim(),
+        });
+      }
       const res = await submitWorkflowRecord(subId);
       const sub = res?.submission || res || {};
       setSubmitResult({
@@ -170,6 +207,7 @@ export default function FieldCollectorPortal() {
         submission_id: subId,
         patient_id: sub.patient_id || createdPatientId,
       });
+      setEditingSubId('');
       await loadHistoryAndEarnings();
     } catch (err) {
       const msg = err?.response?.data?.detail || err?.message || 'Submission failed.';
@@ -181,7 +219,9 @@ export default function FieldCollectorPortal() {
 
   const resetForm = () => {
     setSubmissionId('');
+    setEditingSubId('');
     setCreatedPatientId('');
+    setSegment('foot_ulcer');
     setPhotosByNumber({});
     setSubmitResult(null);
     setErrorMsg('');
@@ -194,7 +234,61 @@ export default function FieldCollectorPortal() {
     setPatientId('');
   };
 
-  const uploadedCount = [1, 2, 3].filter((n) => Boolean(photosByNumber[n])).length;
+  const startEditSubmission = async (item) => {
+    setErrorMsg('');
+    setSubmitResult(null);
+    let full = item;
+    try {
+      const detail = await fetchSubmissionDetail(item.submission_id);
+      if (detail) full = detail.submission ? { ...detail.submission, ...detail } : detail;
+    } catch {
+      // use list record
+    }
+    const segKey = normalizeSegmentKey(full.segment);
+    setEditingSubId(full.submission_id);
+    setSubmissionId(full.submission_id);
+    setCreatedPatientId(full.patient_id || '');
+    setPatientId(full.patient_id || '');
+    setIsFollowup(Boolean(full.is_followup));
+    setSegment(segKey);
+    setPatientName(full.patient_name || '');
+    setPatientAge(full.patient_age !== undefined && full.patient_age !== null ? String(full.patient_age) : '');
+    setPatientWeight(full.patient_weight_kg !== undefined && full.patient_weight_kg !== null ? String(full.patient_weight_kg) : '');
+    setBpSystolic(full.bp_systolic !== undefined && full.bp_systolic !== null ? String(full.bp_systolic) : '');
+    setBpDiastolic(full.bp_diastolic !== undefined && full.bp_diastolic !== null ? String(full.bp_diastolic) : '');
+    setBloodSugar(full.blood_sugar !== undefined && full.blood_sugar !== null ? String(full.blood_sugar) : '');
+    setDistrict(full.district || user?.district || 'Paschim Medinipur');
+    setComorbidities(Array.isArray(full.comorbidities) ? full.comorbidities : ['Type 2 Diabetes']);
+
+    const phMap = {};
+    (full.photos || []).forEach((p, idx) => {
+      const n = Number(p.photo_number || idx + 1);
+      phMap[n] = p;
+    });
+    setPhotosByNumber(phMap);
+    setActiveTab('collect');
+  };
+
+  const handleSubmitEditRequest = async () => {
+    if (!editReqTarget || !editReqReason.trim()) return;
+    setEditReqBusy(true);
+    setHistoryNotice('');
+    try {
+      await requestSubmissionEdit(editReqTarget.submission_id, editReqReason.trim());
+      setHistoryNotice(`✓ Edit request sent to Moderator for ${editReqTarget.submission_id}.`);
+      setEditReqTarget(null);
+      setEditReqReason('');
+      await loadHistoryAndEarnings();
+    } catch (err) {
+      setHistoryNotice(err?.response?.data?.detail || err?.message || 'Could not send edit request.');
+    } finally {
+      setEditReqBusy(false);
+    }
+  };
+
+  const uploadedCount = Array.from({ length: requiredPhotoCount }, (_, i) => i + 1).filter((n) =>
+    Boolean(photosByNumber[n])
+  ).length;
 
   return (
     <div className="space-y-6 max-w-6xl font-sans">
@@ -308,11 +402,15 @@ export default function FieldCollectorPortal() {
           <div className="p-5 rounded-2xl bg-[#111C38] border border-[#23355E] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold text-white">Step 1 · Patient Details & Vitals</h3>
+                <h3 className="text-sm font-bold text-white">
+                  {editingSubId
+                    ? `Editing Unlocked Submission (${editingSubId})`
+                    : 'Step 1 · Select Segment & Patient Details'}
+                </h3>
                 <p className="text-[11px] text-slate-400">
                   {submissionId
-                    ? `Draft Active: ${submissionId} (${createdPatientId || 'Auto-assigned ID'})`
-                    : 'Enter patient vitals below before uploading the 3 photos'}
+                    ? `Active Record: ${submissionId} (${createdPatientId || 'Auto-assigned ID'}) · Segment: ${segMeta.label} (${requiredPhotoCount} photos)`
+                    : 'First choose screening segment, then enter patient vitals before uploading photos'}
                 </p>
               </div>
 
@@ -320,12 +418,51 @@ export default function FieldCollectorPortal() {
                 <input
                   type="checkbox"
                   checked={isFollowup}
-                  disabled={Boolean(submissionId)}
+                  disabled={Boolean(submissionId) && !editingSubId}
                   onChange={(e) => setIsFollowup(e.target.checked)}
                   className="rounded text-blue-600"
                 />
                 <span>1-Month Follow-Up Visit</span>
               </label>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[#0C152E] border border-blue-700/50 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-blue-300">
+                  A. Select Screening Segment * ({requiredPhotoCount} Photos Required)
+                </label>
+                <SegmentBadge segment={segment} />
+              </div>
+              <select
+                value={segment}
+                disabled={Boolean(submissionId) && !editingSubId}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setSegment(next);
+                  const nextLimit = getSegmentMeta(next).photoCount;
+                  if (nextLimit === 3) {
+                    setPhotosByNumber((prev) => {
+                      const trimmed = {};
+                      [1, 2, 3].forEach((n) => {
+                        if (prev[n]) trimmed[n] = prev[n];
+                      });
+                      return trimmed;
+                    });
+                  }
+                }}
+                className="w-full px-3.5 py-2.5 rounded-lg bg-[#091024] border border-[#253966] text-xs font-semibold text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+              >
+                {SCREENING_SEGMENTS.map((seg) => (
+                  <option key={seg.id} value={seg.id}>
+                    {seg.label} — {seg.description}
+                  </option>
+                ))}
+              </select>
+              {(segment === 'anemia' || segment === 'jaundice') && (
+                <p className="text-[11px] text-amber-300 font-semibold">
+                  📸 6 Image Slots Active: 3 Eye photos (Distance, Closer, Even Closer) + 3 Hand/Palm photos (Distance, Closer, Even Closer).
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -337,7 +474,7 @@ export default function FieldCollectorPortal() {
                   <input
                     type="text"
                     value={patientId}
-                    disabled={Boolean(submissionId)}
+                    disabled={Boolean(submissionId) && !editingSubId}
                     onChange={(e) => setPatientId(e.target.value)}
                     placeholder="e.g. PAT_KGP_01"
                     className="w-full px-3 py-2 rounded-lg bg-[#0C152E] border border-amber-600/60 text-xs text-white font-mono"
@@ -350,7 +487,7 @@ export default function FieldCollectorPortal() {
                 <input
                   type="text"
                   value={patientName}
-                  disabled={Boolean(submissionId)}
+                  disabled={Boolean(submissionId) && !editingSubId}
                   onChange={(e) => setPatientName(e.target.value)}
                   placeholder="e.g. Ramesh Chandra Sen"
                   required
@@ -365,7 +502,7 @@ export default function FieldCollectorPortal() {
                   min="1"
                   max="120"
                   value={patientAge}
-                  disabled={Boolean(submissionId)}
+                  disabled={Boolean(submissionId) && !editingSubId}
                   onChange={(e) => setPatientAge(e.target.value)}
                   placeholder="58"
                   required
@@ -380,7 +517,7 @@ export default function FieldCollectorPortal() {
                   step="0.1"
                   min="1"
                   value={patientWeight}
-                  disabled={Boolean(submissionId)}
+                  disabled={Boolean(submissionId) && !editingSubId}
                   onChange={(e) => setPatientWeight(e.target.value)}
                   placeholder="68.5"
                   required
@@ -395,7 +532,7 @@ export default function FieldCollectorPortal() {
                   min="50"
                   max="260"
                   value={bpSystolic}
-                  disabled={Boolean(submissionId)}
+                  disabled={Boolean(submissionId) && !editingSubId}
                   onChange={(e) => setBpSystolic(e.target.value)}
                   placeholder="135"
                   required
@@ -410,7 +547,7 @@ export default function FieldCollectorPortal() {
                   min="30"
                   max="160"
                   value={bpDiastolic}
-                  disabled={Boolean(submissionId)}
+                  disabled={Boolean(submissionId) && !editingSubId}
                   onChange={(e) => setBpDiastolic(e.target.value)}
                   placeholder="85"
                   required
@@ -425,7 +562,7 @@ export default function FieldCollectorPortal() {
                   step="0.1"
                   min="20"
                   value={bloodSugar}
-                  disabled={Boolean(submissionId)}
+                  disabled={Boolean(submissionId) && !editingSubId}
                   onChange={(e) => setBloodSugar(e.target.value)}
                   placeholder="188"
                   required
@@ -438,7 +575,7 @@ export default function FieldCollectorPortal() {
                 <input
                   type="text"
                   value={district}
-                  disabled={Boolean(submissionId)}
+                  disabled={Boolean(submissionId) && !editingSubId}
                   onChange={(e) => setDistrict(e.target.value)}
                   placeholder="Paschim Medinipur"
                   className="w-full px-3 py-2 rounded-lg bg-[#0C152E] border border-[#253966] text-xs text-white"
@@ -455,7 +592,7 @@ export default function FieldCollectorPortal() {
                     <button
                       key={item}
                       type="button"
-                      disabled={Boolean(submissionId)}
+                      disabled={Boolean(submissionId) && !editingSubId}
                       onClick={() => toggleComorbidity(item)}
                       className={`px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
                         selected
@@ -472,20 +609,22 @@ export default function FieldCollectorPortal() {
             </div>
           </div>
 
-          {/* Step 2: 3 System Images */}
+          {/* Step 2: Standardized 3 or 6 System Images */}
           <div className="p-5 rounded-2xl bg-[#111C38] border border-[#23355E] space-y-4">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div>
                 <h3 className="text-sm font-bold text-white">
-                  Step 2 · Upload 3 Standardized Photos from Your System ({uploadedCount}/3)
+                  Step 2 · Upload {requiredPhotoCount} Standardized Photos ({uploadedCount}/{requiredPhotoCount})
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  Sequence: 1. From a distance → 2. Closer → 3. Even closer (place coin beside affected area)
+                  {requiredPhotoCount === 6
+                    ? 'Anemia / Jaundice Protocol: 3 Eye photos (1–3) + 3 Hand/Palm photos (4–6)'
+                    : 'Sequence: 1. From a distance → 2. Closer → 3. Even closer (place coin beside affected area)'}
                 </p>
               </div>
-              {uploadedCount === 3 && (
+              {uploadedCount === requiredPhotoCount && (
                 <span className="px-3 py-1 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/60 text-xs font-bold">
-                  ✓ All 3 Photos Uploaded
+                  ✓ All {requiredPhotoCount} Photos Uploaded
                 </span>
               )}
             </div>
@@ -493,6 +632,7 @@ export default function FieldCollectorPortal() {
             <CoinProtocolBanner />
 
             <PhotoUploadProtocolGrid
+              segment={segment}
               photosByNumber={photosByNumber}
               uploadingMap={uploadingMap}
               onSelectFile={handleSelectPhoto}
@@ -516,10 +656,14 @@ export default function FieldCollectorPortal() {
               )}
               <button
                 type="submit"
-                disabled={submitting || uploadedCount < 3}
+                disabled={submitting || uploadedCount < requiredPhotoCount}
                 className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow disabled:opacity-50"
               >
-                {submitting ? 'Running AI Quality Check…' : 'Submit Record for AI & Moderator Review'}
+                {submitting
+                  ? 'Running AI Quality Check…'
+                  : editingSubId
+                  ? 'Save Edited Record & Resubmit'
+                  : 'Submit Record for AI & Moderator Review'}
               </button>
             </div>
           </div>
@@ -528,7 +672,7 @@ export default function FieldCollectorPortal() {
         /* History & Pipeline Tracker Tab */
         <div className="p-5 rounded-2xl bg-[#111C38] border border-[#23355E] space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-white">My Field Submissions & Pipeline Status</h3>
+            <h3 className="text-sm font-bold text-white">My Field Submissions & Edit Requests</h3>
             <button
               type="button"
               onClick={loadHistoryAndEarnings}
@@ -538,41 +682,124 @@ export default function FieldCollectorPortal() {
             </button>
           </div>
 
+          {historyNotice && (
+            <div className="p-3 rounded-xl bg-blue-950/60 border border-blue-700/60 text-blue-200 text-xs font-semibold">
+              {historyNotice}
+            </div>
+          )}
+
           {mySubmissions.length === 0 ? (
             <p className="text-xs text-slate-400 py-8 text-center">You have not submitted any field records yet.</p>
           ) : (
             <div className="space-y-3">
-              {mySubmissions.map((sub) => (
-                <div
-                  key={sub.submission_id}
-                  className="p-4 rounded-xl bg-[#0C152E] border border-[#23355E] flex flex-col md:flex-row md:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-bold text-white">{sub.patient_name || 'Unnamed Patient'}</span>
-                      <StatusBadge status={sub.status} />
-                    </div>
-                    <p className="text-[11px] text-slate-400 font-mono">
-                      {sub.submission_id} · Patient {sub.patient_id} · {formatDateTime(sub.created_at)}
-                    </p>
-                    <PipelineTracker submission={sub} />
-                    {(sub.ai_rejection_reason || sub.moderator_note) && (
-                      <p className="text-[11px] text-slate-300">
-                        Note: {sub.ai_rejection_reason || sub.moderator_note}
+              {mySubmissions.map((sub) => {
+                const canDirectEdit =
+                  ['draft', 'rejected'].includes(sub.status) || sub.edit_request_status === 'approved';
+                const isEditPending = sub.edit_request_status === 'pending';
+                return (
+                  <div
+                    key={sub.submission_id}
+                    className="p-4 rounded-xl bg-[#0C152E] border border-[#23355E] flex flex-col md:flex-row md:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-bold text-white">{sub.patient_name || 'Unnamed Patient'}</span>
+                        <SegmentBadge segment={sub.segment} />
+                        <StatusBadge status={sub.status} />
+                        {sub.edit_request_status === 'approved' && (
+                          <span className="px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-600/60 text-emerald-300 text-[10px] font-bold uppercase">
+                            ✓ Edit Approved by Moderator
+                          </span>
+                        )}
+                        {isEditPending && (
+                          <span className="px-2 py-0.5 rounded bg-amber-950/70 border border-amber-600/60 text-amber-300 text-[10px] font-bold uppercase">
+                            ⏳ Edit Pending Moderator
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-400 font-mono">
+                        {sub.submission_id} · Patient {sub.patient_id} · {formatDateTime(sub.created_at)}
                       </p>
-                    )}
+                      <PipelineTracker submission={sub} />
+                      {(sub.ai_rejection_reason || sub.moderator_note) && (
+                        <p className="text-[11px] text-slate-300">
+                          Note: {sub.ai_rejection_reason || sub.moderator_note}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-col items-end gap-2 shrink-0">
+                      <p className="text-xs font-bold text-emerald-400">
+                        {sub.status === 'accepted' || sub.status === 'paid' || sub.status === 'doctor_completed'
+                          ? '₹50 Credited ✓'
+                          : sub.status === 'rejected' || sub.status === 'moderator_rejected'
+                          ? '₹0 (Rejected)'
+                          : 'Pending ₹50'}
+                      </p>
+                      {canDirectEdit ? (
+                        <button
+                          type="button"
+                          onClick={() => startEditSubmission(sub)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold"
+                        >
+                          ✏️ Edit & Resubmit
+                        </button>
+                      ) : isEditPending ? (
+                        <span className="text-[11px] text-amber-300 font-semibold">
+                          Awaiting Moderator approval
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditReqTarget(sub);
+                            setEditReqReason('');
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold"
+                        >
+                          🔓 Request Edit from Moderator
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-xs font-bold text-emerald-400">
-                      {sub.status === 'accepted' || sub.status === 'paid' || sub.status === 'doctor_completed'
-                        ? '₹50 Credited ✓'
-                        : sub.status === 'rejected' || sub.status === 'moderator_rejected'
-                        ? '₹0 (Rejected)'
-                        : 'Pending ₹50'}
-                    </p>
-                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {editReqTarget && (
+            <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+              <div className="bg-[#111C38] border border-[#253966] rounded-2xl max-w-md w-full p-5 space-y-3">
+                <h4 className="text-sm font-bold text-white">
+                  Request Edit Approval from Moderator
+                </h4>
+                <p className="text-xs text-slate-300">
+                  Submission <strong className="font-mono">{editReqTarget.submission_id}</strong> ({editReqTarget.patient_name}). Explain what needs to be corrected:
+                </p>
+                <textarea
+                  rows={3}
+                  value={editReqReason}
+                  onChange={(e) => setEditReqReason(e.target.value)}
+                  placeholder="e.g. Correct blood sugar value and re-upload clearer Eye Photo #2"
+                  className="w-full px-3 py-2 rounded-lg bg-[#0C152E] border border-[#253966] text-xs text-white"
+                />
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setEditReqTarget(null)}
+                    className="px-3 py-1.5 rounded-lg bg-[#1A284D] text-slate-200 text-xs font-bold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={editReqBusy || !editReqReason.trim()}
+                    onClick={handleSubmitEditRequest}
+                    className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold disabled:opacity-50"
+                  >
+                    {editReqBusy ? 'Sending…' : 'Send Request to Moderator'}
+                  </button>
                 </div>
-              ))}
+              </div>
             </div>
           )}
         </div>

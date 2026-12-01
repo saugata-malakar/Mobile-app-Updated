@@ -325,6 +325,7 @@ export function sandboxCreateSubmission(payload) {
   const submitterUser = users.find((u) => u.user_id === submitterId) || cu;
   const subs = getSubs();
   const now = new Date().toISOString();
+  const seg = String(payload.segment || 'foot_ulcer').toLowerCase().replace(/[\s-]+/g, '_');
   const sub = {
     submission_id: uid('SUB'),
     patient_id: payload.patient_id?.trim() || uid('PAT_KGP'),
@@ -334,6 +335,9 @@ export function sandboxCreateSubmission(payload) {
     worker_type: payload.worker_type || cu.worker_type || '',
     assigned_moderator_id: submitterUser?.assigned_moderator_id || null,
     assigned_moderator_name: submitterUser?.assigned_moderator_name || null,
+    segment: ['skin', 'foot_ulcer', 'retinopathy', 'anemia', 'jaundice'].includes(seg) ? seg : 'foot_ulcer',
+    edit_request_status: null,
+    edit_request_reason: null,
     status: 'draft',
     is_followup: payload.is_followup ? 1 : 0,
     patient_name: payload.patient_name || 'Patient',
@@ -428,10 +432,15 @@ export function sandboxSubmitRecord(subId) {
   const subs = getSubs();
   const sub = subs.find((s) => s.submission_id === subId);
   if (!sub) throw new Error('Submission not found');
-  if ((sub.photos || []).length < 3) {
+  const seg = String(sub.segment || 'foot_ulcer').toLowerCase();
+  const requiredCount = seg === 'anemia' || seg === 'jaundice' ? 6 : 3;
+  if ((sub.photos || []).length < requiredCount) {
     sub.status = 'rejected';
     sub.ai_quality_passed = false;
-    sub.ai_rejection_reason = 'All 3 photos (Distance, Closer, Even Closer) are required.';
+    sub.ai_rejection_reason =
+      requiredCount === 6
+        ? `All 6 photos (3 Eye + 3 Hand) are required for ${seg}.`
+        : 'All 3 photos (Distance, Closer, Even Closer) are required.';
     writeJson(KEY_SUBS, subs);
     return sub;
   }
@@ -439,6 +448,9 @@ export function sandboxSubmitRecord(subId) {
   const now = new Date().toISOString();
   sub.ai_quality_passed = true;
   sub.ai_quality_score = 0.91;
+  if (sub.edit_request_status === 'approved') {
+    sub.edit_request_status = 'completed';
+  }
   sub.updated_at = now;
 
   if (sub.submitter_role === 'doctor') {
@@ -454,6 +466,90 @@ export function sandboxSubmitRecord(subId) {
   }
   writeJson(KEY_SUBS, subs);
   return sub;
+}
+
+export function sandboxUpdateSubmission(subId, payload) {
+  const cu = currentSessionUser();
+  const subs = getSubs();
+  const idx = subs.findIndex((s) => s.submission_id === subId);
+  if (idx < 0) throw new Error('Submission not found');
+  const sub = subs[idx];
+  const isDocOrAdmin = cu.role === 'doctor' || cu.role === 'admin';
+  const canWorkerEdit =
+    cu.role === 'field_worker' &&
+    sub.submitted_by_user_id === cu.user_id &&
+    (['draft', 'rejected'].includes(sub.status) || sub.edit_request_status === 'approved');
+  if (!isDocOrAdmin && !canWorkerEdit) {
+    throw new Error('Field workers must request and receive Moderator approval before editing submitted data.');
+  }
+
+  const nextSeg = payload.segment
+    ? String(payload.segment).toLowerCase().replace(/[\s-]+/g, '_')
+    : sub.segment || 'foot_ulcer';
+  const updated = {
+    ...sub,
+    ...payload,
+    segment: nextSeg,
+    last_edited_at: new Date().toISOString(),
+    last_edited_by: cu.user_id,
+    updated_at: new Date().toISOString(),
+  };
+  if (nextSeg !== 'anemia' && nextSeg !== 'jaundice') {
+    updated.photos = (updated.photos || []).filter((p) => Number(p.photo_number) <= 3);
+  }
+  subs[idx] = updated;
+  writeJson(KEY_SUBS, subs);
+  return updated;
+}
+
+export function sandboxRequestEdit(subId, reason) {
+  const subs = getSubs();
+  const idx = subs.findIndex((s) => s.submission_id === subId);
+  if (idx < 0) throw new Error('Submission not found');
+  if (!String(reason || '').trim()) throw new Error('Edit request reason is required.');
+  subs[idx] = {
+    ...subs[idx],
+    edit_request_status: 'pending',
+    edit_request_reason: String(reason).trim(),
+    edit_requested_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+  writeJson(KEY_SUBS, subs);
+  return subs[idx];
+}
+
+export function sandboxModeratorEditRequests(statusFilter = 'pending') {
+  const cu = currentSessionUser();
+  const users = getUsers();
+  let list = getSubs().filter((s) => s.submitter_role === 'field_worker' && s.edit_request_status);
+  if (cu.role === 'moderator') {
+    list = list.filter((s) => {
+      const ownerUser = users.find((u) => u.user_id === s.submitted_by_user_id);
+      const assignedMod = s.assigned_moderator_id || ownerUser?.assigned_moderator_id || '';
+      return !assignedMod || assignedMod === cu.user_id;
+    });
+  }
+  if (statusFilter && statusFilter !== 'all') {
+    list = list.filter((s) => s.edit_request_status === statusFilter);
+  }
+  return { requests: list };
+}
+
+export function sandboxModeratorEditDecision(subId, decision, noteOrReason) {
+  const cu = currentSessionUser();
+  const subs = getSubs();
+  const idx = subs.findIndex((s) => s.submission_id === subId);
+  if (idx < 0) throw new Error('Submission not found');
+  subs[idx] = {
+    ...subs[idx],
+    edit_request_status: decision === 'approve' ? 'approved' : 'rejected',
+    edit_reviewed_by: cu.full_name || cu.user_id,
+    edit_reviewed_at: new Date().toISOString(),
+    moderator_note: noteOrReason || subs[idx].moderator_note,
+    updated_at: new Date().toISOString(),
+  };
+  writeJson(KEY_SUBS, subs);
+  return subs[idx];
 }
 
 export function sandboxMySubmissions(userId) {

@@ -158,10 +158,10 @@ export default function ModeratorReviewScreen({navigation, route}: Props) {
           )}
         </View>
 
-        {/* 3 Zoomable Photos */}
+        {/* 3 or 6 Zoomable Photos */}
         <View style={styles.card}>
           <Text style={styles.cardHeading}>
-            3 Wound Photos (Tap to Zoom)
+            {(sub.photos || []).length} {(sub.segment || 'foot_ulcer').toUpperCase().replace('_', ' ')} Photos (Tap to Zoom)
           </Text>
           {!sub.photos || sub.photos.length === 0 ? (
             <Text style={styles.muted}>Loading photos…</Text>

@@ -18,8 +18,8 @@ Version **4.0.0** unifies the **Android Mobile App** (`com.iitkgp.diabetescareai
 
 | Resource | Direct Link | Details |
 |---|---|---|
-| 📲 **Android Release APK (v4.0.0)** | **[Download DiabetesCareAI.apk (28.27 MB)](https://github.com/saugata-malakar/Mobile-app-Updated/raw/main/DiabetesCareAI.apk)** | Signed release APK (`com.iitkgp.diabetescareai`, `versionCode 4`). Supports direct registration/login for all 4 roles, camera capture, and system/gallery image upload. |
-| 🛍️ **Google Play App Bundle (.aab)** | **[Download DiabetesCareAI-v4.0.0.aab (27.57 MB)](https://github.com/saugata-malakar/Mobile-app-Updated/raw/main/play_store_assets/DiabetesCareAI-v4.0.0.aab)** | Play-Store-ready signed `.aab` bundle (`jarsigner` verified). |
+| 📲 **Android Release APK (v4.0.0)** | **[Download DiabetesCareAI.apk (28.28 MB)](https://github.com/saugata-malakar/Mobile-app-Updated/raw/main/DiabetesCareAI.apk)** | Signed release APK (`com.iitkgp.diabetescareai`, `versionCode 4`). Supports direct registration/login for all 4 roles, camera capture, and system/gallery image upload. |
+| 🛍️ **Google Play App Bundle (.aab)** | **[Download DiabetesCareAI-v4.0.0.aab (27.58 MB)](https://github.com/saugata-malakar/Mobile-app-Updated/raw/main/play_store_assets/DiabetesCareAI-v4.0.0.aab)** | Play-Store-ready signed `.aab` bundle (`jarsigner` verified). |
 | 📋 **Play Store Deployment Kit** | **[PLAY_STORE_DEPLOYMENT_GUIDE.md](https://github.com/saugata-malakar/Mobile-app-Updated/blob/main/play_store_assets/PLAY_STORE_DEPLOYMENT_GUIDE.md)** · **[Listing Copy](https://github.com/saugata-malakar/Mobile-app-Updated/blob/main/play_store_assets/PLAY_STORE_LISTING.md)** | 512×512 icon, 1024×500 feature graphic, 1080×1920 screenshots, Data Safety & Health App declarations, and step-by-step Play Console checklist. |
 | 🚀 **Live Website & Admin Panel** | **[doctor-dashboard-mu.vercel.app](https://doctor-dashboard-mu.vercel.app/)** | Unified web portal for Doctors, Field Collectors, Moderators, and Admins. |
 | 🛡️ **Privacy Policy URL** | **[doctor-dashboard-mu.vercel.app/privacy-policy.html](https://doctor-dashboard-mu.vercel.app/privacy-policy.html)** | DPDP Act 2023 & Google Play compliant Privacy Policy (`doctor-dashboard/public/privacy-policy.html`). |
@@ -30,30 +30,41 @@ Version **4.0.0** unifies the **Android Mobile App** (`com.iitkgp.diabetescareai
 
 ---
 
-## 🔄 Exact 4-Role Clinical Workflows & Payouts
+## 🔄 Exact 4-Role Clinical Workflows, Screening Segments & Post-Submission Edit
+
+### 🎯 Screening Segments (Dropdown on Record Start)
+Every clinical intake form starts by selecting the **Screening Segment**:
+1. **Skin** (`3` standardized photos)
+2. **Foot Ulcer** (`3` standardized wound photos, default)
+3. **Retinopathy** (`3` standardized photos)
+4. **Anemia** (**6 photos total**: **3 Eye** + **3 Hand/Palm**)
+5. **Jaundice** (**6 photos total**: **3 Eye** + **3 Hand/Palm**)
 
 ### 1. 👨‍⚕️ Doctor (`doctor`)
-* **Direct Submission Flow**:
+* **Direct Submission & Direct Edit Flow**:
   1. Register or sign in (Email, Phone, Username, or Worker ID + Password).
-  2. Enter Patient Details: **Name, Age, Weight (kg), Blood Pressure (Sys/Dia), Blood Sugar (mg/dL), Comorbidities** (or toggle **1-Month Follow-Up** using existing Patient ID).
-  3. Capture or upload **3 System/Gallery Photos** (`1. From a distance` → `2. Closer` → `3. Even closer`, with a coin placed flat just beside the affected area).
+  2. Select **Screening Segment** (`Skin`, `Foot Ulcer`, `Retinopathy`, `Anemia [6 photos]`, or `Jaundice [6 photos]`) and enter Patient Details: **Name, Age, Weight (kg), Blood Pressure (Sys/Dia), Blood Sugar (mg/dL), Comorbidities** (or toggle **1-Month Follow-Up** using existing Patient ID).
+  3. Capture or upload **3 standardized photos** (or **6 photos: 3 Eye + 3 Hand** for Anemia/Jaundice).
   4. Upload **Previous Medical Reports** (optional images/PDFs).
   5. Write **Clinical Note** (mandatory 1–2 lines: diagnosis, severity, treatment needed, medication).
   6. Submit → **Automatic AI Quality Check** → Accepted (`Doctor ₹80 + Helper ₹20 = ₹100`) or Rejected (`₹0`).
+  7. **Post-Submission Edit**: Doctors can **directly edit** their submitted records (`Edit Record`) at any time.
 * **Validate Field Collector Records Queue**: Review Moderator-approved ASHA/ICDS/CHO submissions, add clinical note → Credits `Doctor ₹30` + `Field Collector ₹50`.
 
 ### 2. 📋 ASHA / ICDS / CHO (`field_worker`)
-* **Field Collection Flow**:
+* **Field Collection & Moderator-Approved Edit Flow**:
   1. Register (select `ASHA`, `ICDS`, or `CHO` + District + **select your supervising Moderator from the live dropdown**) or sign in.
-  2. Enter Patient Details (Name, Age, Weight, BP, Blood Sugar, Comorbidities / Follow-up ID).
-  3. Capture or upload **3 System/Gallery Photos** (`Distance` → `Closer` → `Even closer`, coin beside area).
+  2. Select **Screening Segment** (`Skin`, `Foot Ulcer`, `Retinopathy`, `Anemia [6 photos]`, or `Jaundice [6 photos]`) and enter Patient Details (Name, Age, Weight, BP, Blood Sugar, Comorbidities / Follow-up ID).
+  3. Capture or upload **3 guided photos** (or **6 guided photos: 3 Eye + 3 Hand** for Anemia/Jaundice).
   4. Submit **without** writing diagnosis, severity, treatment, or medication.
-  5. Pipeline: **AI Quality Check** → **Assigned Moderator Review** (`₹20`) → **Doctor Completion** (`₹30`) → **Accepted & Paid** (`Field Collector ₹50`, total `₹100`).
+  5. **Post-Submission Edit (via Moderator)**: After submission, Field Workers tap **Request Edit** with a reason; once their **Moderator approves**, the record unlocks (**Edit & Resubmit**).
+  6. Pipeline: **AI Quality Check** → **Assigned Moderator Review** (`₹20`) → **Doctor Completion** (`₹30`) → **Accepted & Paid** (`Field Collector ₹50`, total `₹100`).
 
 ### 3. 🔍 Moderator (`moderator`)
 * Sees **all Field Workers (`ASHA` / `ICDS` / `CHO`) registered under them** (`My Field Workers` panel + per-worker pending/approved counts) in both the **Mobile App** and **Website (`/moderator`)**.
 * Newly registered Moderators appear automatically in the ASHA/ICDS/CHO registration dropdown.
-* Inspects assigned field workers' submissions (vitals, AI quality scores, zoomable 3-angle photos), filters by worker, and **Approves** (`₹20` credited, forwards to Doctor Validation Queue) or **Rejects** (mandatory rejection reason).
+* Inspects assigned field workers' submissions (segment, vitals, AI quality scores, zoomable 3- or 6-angle photos), filters by worker, and **Approves** (`₹20` credited, forwards to Doctor Validation Queue) or **Rejects** (mandatory rejection reason).
+* **Edit Requests Queue**: Reviews Field Worker post-submission edit requests and **Unlocks Form** or **Declines** with optional notes.
 
 ### 4. ⚙️ Admin (`admin` — All-Access Governance & Verification Gate)
 * Full control center in both **Website (`/admin-overview`, `/admin/users`, `/admin/submissions`, `/admin/payments`)** and **Mobile App (`AdminHomeScreen`)**:

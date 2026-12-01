@@ -12,6 +12,7 @@ import {
 import {
   PipelineTracker,
   RoleBadge,
+  SegmentBadge,
   StatusBadge,
   ThreePhotoInspector,
 } from '../components/WorkflowShared';
@@ -265,6 +266,7 @@ export default function AdminSubmissionsPage() {
                 <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-lg font-bold text-white">{selected.patient_name || 'Patient Record'}</h3>
                   <StatusBadge status={selected.status} />
+                  <SegmentBadge segment={selected.segment} />
                   <RoleBadge role={selected.submitter_role} workerType={selected.worker_type} />
                 </div>
                 <p className="text-xs text-slate-400 font-mono mt-1">
@@ -323,8 +325,11 @@ export default function AdminSubmissionsPage() {
               </div>
             )}
 
-            {/* 3 Photos + AI Annotated Overlays */}
-            <ThreePhotoInspector photos={selected.photos || []} />
+            {/* Standardized Photos + AI Annotated Overlays */}
+            <ThreePhotoInspector
+              photos={selected.photos || []}
+              segment={selected.segment}
+            />
 
             {/* Previous Medical Reports */}
             {Array.isArray(selected.reports) && selected.reports.length > 0 && (

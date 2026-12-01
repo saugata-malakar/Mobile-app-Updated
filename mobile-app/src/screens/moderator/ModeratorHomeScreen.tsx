@@ -1,6 +1,7 @@
 import React, {useCallback, useState} from 'react';
 import {
   ActivityIndicator,
+  Alert,
   RefreshControl,
   SafeAreaView,
   ScrollView,
@@ -19,9 +20,12 @@ import type {
 } from '../../types/app';
 import {getAuthSession, logoutV4} from '../../services/authService';
 import {
+  approveModeratorEditRequest,
+  getModeratorEditRequests,
   getModeratorFieldWorkers,
   getModeratorQueue,
   getMyPayments,
+  rejectModeratorEditRequest,
 } from '../../services/v4WorkflowService';
 import {formatShortDate, statusBadgeInfo, V4_COLORS} from '../../theme/v4Theme';
 
@@ -31,8 +35,11 @@ type Props = {
 
 export default function ModeratorHomeScreen({navigation}: Props) {
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [tab, setTab] = useState<'pending' | 'workers' | 'history'>('pending');
+  const [tab, setTab] = useState<'pending' | 'edits' | 'workers' | 'history'>(
+    'pending',
+  );
   const [queue, setQueue] = useState<SubmissionRecord[]>([]);
+  const [editRequests, setEditRequests] = useState<SubmissionRecord[]>([]);
   const [fieldWorkers, setFieldWorkers] = useState<ModeratorFieldWorkerItem[]>(
     [],
   );
@@ -47,10 +54,11 @@ export default function ModeratorHomeScreen({navigation}: Props) {
     setUser(session?.user || null);
     try {
       const queueStatus = tab === 'history' ? 'all' : 'ai_reviewed';
-      const [items, workers, payData] = await Promise.all([
+      const [items, edits, workers, payData] = await Promise.all([
         getModeratorQueue(queueStatus, selectedWorkerId || undefined).catch(
           () => [],
         ),
+        getModeratorEditRequests('pending').catch(() => []),
         getModeratorFieldWorkers().catch(() => []),
         getMyPayments().catch(() => ({
           payments: [],
@@ -59,6 +67,7 @@ export default function ModeratorHomeScreen({navigation}: Props) {
         })),
       ]);
       setQueue(items);
+      setEditRequests(edits);
       setFieldWorkers(workers);
       setReviewCount((payData.payments || []).length);
       setTotalEarned(Number(payData.total_earned || 0));
@@ -67,6 +76,30 @@ export default function ModeratorHomeScreen({navigation}: Props) {
       setRefreshing(false);
     }
   }, [tab, selectedWorkerId]);
+
+  const handleEditDecision = async (
+    item: SubmissionRecord,
+    decision: 'approve' | 'reject',
+  ) => {
+    try {
+      if (decision === 'approve') {
+        await approveModeratorEditRequest(item.submission_id);
+        Alert.alert(
+          'Edit Unlocked ✓',
+          `${item.submitted_by_name || 'Field Worker'} can now edit & resubmit ${item.patient_name || item.submission_id}.`,
+        );
+      } else {
+        await rejectModeratorEditRequest(item.submission_id);
+        Alert.alert(
+          'Edit Declined',
+          `Edit request declined for ${item.submission_id}.`,
+        );
+      }
+      loadData();
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Could not process edit request.');
+    }
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -135,7 +168,15 @@ export default function ModeratorHomeScreen({navigation}: Props) {
                 styles.segText,
                 tab === 'pending' && styles.segTextActive,
               ]}>
-              Pending Queue
+              Queue
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.segBtn, tab === 'edits' && styles.segActive]}
+            onPress={() => setTab('edits')}>
+            <Text
+              style={[styles.segText, tab === 'edits' && styles.segTextActive]}>
+              Edit Req ({editRequests.length})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -146,7 +187,7 @@ export default function ModeratorHomeScreen({navigation}: Props) {
                 styles.segText,
                 tab === 'workers' && styles.segTextActive,
               ]}>
-              My Workers ({fieldWorkers.length})
+              Workers ({fieldWorkers.length})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -157,7 +198,7 @@ export default function ModeratorHomeScreen({navigation}: Props) {
                 styles.segText,
                 tab === 'history' && styles.segTextActive,
               ]}>
-              All Reviewed
+              History
             </Text>
           </TouchableOpacity>
         </View>
@@ -177,6 +218,83 @@ export default function ModeratorHomeScreen({navigation}: Props) {
 
         {loading ? (
           <ActivityIndicator color="#F59E0B" style={{marginTop: 24}} />
+        ) : tab === 'edits' ? (
+          editRequests.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyText}>
+                No pending Field Worker edit requests right now.
+              </Text>
+            </View>
+          ) : (
+            editRequests.map(item => (
+              <View key={item.submission_id} style={styles.card}>
+                <View style={styles.cardTop}>
+                  <View style={{flex: 1}}>
+                    <Text style={styles.patientName}>
+                      {item.patient_name || 'Patient'} · {item.patient_id}
+                    </Text>
+                    <Text style={styles.collectorLine}>
+                      {item.submitted_by_name || 'Field Worker'} (
+                      {item.worker_type || 'ASHA'}) ·{' '}
+                      {(item.segment || 'foot_ulcer')
+                        .toUpperCase()
+                        .replace('_', ' ')}
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.badge,
+                      {backgroundColor: 'rgba(245, 158, 11, 0.22)'},
+                    ]}>
+                    <Text style={[styles.badgeText, {color: '#FDE68A'}]}>
+                      Edit Req
+                    </Text>
+                  </View>
+                </View>
+                <Text style={[styles.collectorLine, {color: '#FDE68A', marginTop: 6}]}>
+                  Reason: {item.edit_request_reason || 'Correction needed'}
+                </Text>
+                <View style={{flexDirection: 'row', gap: 8, marginTop: 10}}>
+                  <TouchableOpacity
+                    style={{
+                      flex: 1,
+                      backgroundColor: 'rgba(34, 197, 94, 0.24)',
+                      borderRadius: 9,
+                      paddingVertical: 9,
+                      alignItems: 'center',
+                    }}
+                    onPress={() => handleEditDecision(item, 'approve')}>
+                    <Text
+                      style={{
+                        color: '#86EFAC',
+                        fontWeight: '800',
+                        fontSize: 12,
+                      }}>
+                      ✓ Unlock Edit
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={{
+                      flex: 1,
+                      backgroundColor: 'rgba(239, 68, 68, 0.22)',
+                      borderRadius: 9,
+                      paddingVertical: 9,
+                      alignItems: 'center',
+                    }}
+                    onPress={() => handleEditDecision(item, 'reject')}>
+                    <Text
+                      style={{
+                        color: '#FCA5A5',
+                        fontWeight: '800',
+                        fontSize: 12,
+                      }}>
+                      ✕ Decline
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))
+          )
         ) : tab === 'workers' ? (
           fieldWorkers.length === 0 ? (
             <View style={styles.emptyCard}>

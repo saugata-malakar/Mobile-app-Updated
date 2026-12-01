@@ -250,8 +250,13 @@ const styles = StyleSheet.create({
   },
   vitalsText: {color: V4_COLORS.text, fontSize: 13, marginBottom: 2},
   modNote: {color: '#86EFAC', fontSize: 12, marginTop: 4},
-  photosRow: {flexDirection: 'row', gap: 8, marginBottom: 12},
-  photoThumbWrap: {flex: 1, alignItems: 'center'},
+  photosRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
+  photoThumbWrap: {width: '31%', alignItems: 'center', marginBottom: 4},
   photoThumb: {width: '100%', height: 82, borderRadius: 10},
   photoLabel: {
     marginTop: 4,

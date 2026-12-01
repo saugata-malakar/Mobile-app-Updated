@@ -368,3 +368,98 @@ def test_asha_moderator_doctor_and_admin_workflow(client):
     mark = client.post(f"/api/v1/admin/payments/{pays[0]['payment_id']}/mark-paid", headers=_auth(adm_tok))
     assert mark.status_code == 200
     assert mark.json()["payment"]["status"] == "paid"
+
+
+def test_segments_six_photo_anemia_jaundice_and_edit_workflows(client):
+    doc_tok = client.post("/api/v1/auth/login", json={"identifier": "doctor@demo.in", "password": "doctor123"}).json()["data"]["token"]
+    asha_tok = client.post("/api/v1/auth/login", json={"identifier": "asha@demo.in", "password": "asha123"}).json()["data"]["token"]
+    mod_tok = client.post("/api/v1/auth/login", json={"identifier": "moderator@demo.in", "password": "mod123"}).json()["data"]["token"]
+
+    jpg = _make_sample_wound_jpeg()
+
+    # 1. Anemia requires 6 photos (3 Eye + 3 Hand): fail with 3, pass with 6
+    anemia_sub = client.post(
+        "/api/v1/submissions",
+        json={"segment": "anemia", "patient_name": "Anemia Patient", "patient_age": 42, "blood_sugar": 135.0},
+        headers=_auth(asha_tok),
+    ).json()
+    aid = anemia_sub["submission_id"]
+    assert anemia_sub["segment"] == "anemia"
+
+    for n in (1, 2, 3):
+        r = client.post(f"/api/v1/submissions/{aid}/photos", data={"photo_number": str(n)}, files={"file": (f"eye_{n}.jpg", jpg, "image/jpeg")}, headers=_auth(asha_tok))
+        assert r.status_code == 201
+
+    premature = client.post(f"/api/v1/submissions/{aid}/submit", headers=_auth(asha_tok)).json()
+    assert premature["status"] == "rejected"
+
+    for n in (4, 5, 6):
+        r = client.post(f"/api/v1/submissions/{aid}/photos", data={"photo_number": str(n)}, files={"file": (f"hand_{n}.jpg", jpg, "image/jpeg")}, headers=_auth(asha_tok))
+        assert r.status_code == 201
+
+    submitted = client.post(f"/api/v1/submissions/{aid}/submit", headers=_auth(asha_tok)).json()
+    assert submitted["status"] == "ai_reviewed"
+    assert submitted["photo_count"] == 6
+
+    # 2. Field worker cannot edit submitted record without Moderator approval
+    blocked_edit = client.put(
+        f"/api/v1/submissions/{aid}",
+        json={"blood_sugar": 160.0},
+        headers=_auth(asha_tok),
+    )
+    assert blocked_edit.status_code == 403
+
+    req = client.post(
+        f"/api/v1/submissions/{aid}/request-edit",
+        json={"reason": "Update blood sugar & switch to Jaundice"},
+        headers=_auth(asha_tok),
+    )
+    assert req.status_code == 200
+    assert req.json()["edit_request_status"] == "pending"
+
+    mod_reqs = client.get("/api/v1/moderator/edit-requests", headers=_auth(mod_tok)).json()["requests"]
+    assert any(x["submission_id"] == aid for x in mod_reqs)
+
+    app_edit = client.post(
+        f"/api/v1/moderator/{aid}/edit-approve",
+        json={"note": "Unlocked for correction"},
+        headers=_auth(mod_tok),
+    )
+    assert app_edit.status_code == 200
+    assert app_edit.json()["edit_request_status"] == "approved"
+
+    # Now field worker can edit and re-submit cleanly
+    edited = client.put(
+        f"/api/v1/submissions/{aid}",
+        json={"segment": "jaundice", "blood_sugar": 165.0},
+        headers=_auth(asha_tok),
+    )
+    assert edited.status_code == 200
+    assert edited.json()["segment"] == "jaundice"
+    assert edited.json()["blood_sugar"] == 165.0
+
+    resub = client.post(f"/api/v1/submissions/{aid}/submit", headers=_auth(asha_tok)).json()
+    assert resub["status"] == "ai_reviewed"
+    assert resub["edit_request_status"] == "completed"
+
+    # 3. Doctor direct submission + direct post-submission edit without approval needed
+    doc_sub = client.post(
+        "/api/v1/submissions",
+        json={"segment": "retinopathy", "patient_name": "Eye Checkup", "patient_age": 60, "blood_sugar": 210.0},
+        headers=_auth(doc_tok),
+    ).json()
+    did = doc_sub["submission_id"]
+    for n in (1, 2, 3):
+        client.post(f"/api/v1/submissions/{did}/photos", data={"photo_number": str(n)}, files={"file": (f"ret_{n}.jpg", jpg, "image/jpeg")}, headers=_auth(doc_tok))
+    client.post(f"/api/v1/submissions/{did}/clinical-note", json={"diagnosis": "Mild NPDR", "severity": "Mild"}, headers=_auth(doc_tok))
+    doc_done = client.post(f"/api/v1/submissions/{did}/submit", headers=_auth(doc_tok)).json()
+    assert doc_done["status"] == "accepted"
+
+    doc_edited = client.put(
+        f"/api/v1/submissions/{did}",
+        json={"segment": "skin", "diagnosis": "Updated diagnosis by doctor", "blood_sugar": 195.0},
+        headers=_auth(doc_tok),
+    )
+    assert doc_edited.status_code == 200
+    assert doc_edited.json()["segment"] == "skin"
+    assert doc_edited.json()["diagnosis"] == "Updated diagnosis by doctor"

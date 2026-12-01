@@ -26,51 +26,23 @@ import type {
   CapturedPhoto,
   PatientDetailsDraft,
   PhotoAngleType,
+  SubmissionRecord,
 } from '../../types/app';
 import {
   createSubmission,
   resolvePhotoUri,
   uploadSubmissionPhoto,
 } from '../../services/v4WorkflowService';
-import {V4_COLORS} from '../../theme/v4Theme';
+import {
+  getPhotoProtocolForSegment,
+  getSegmentMeta,
+  V4_COLORS,
+} from '../../theme/v4Theme';
 
 type Props = {
   navigation: NativeStackNavigationProp<any>;
   route: RouteProp<any, 'ThreePhotoCapture'>;
 };
-
-const PHOTO_GUIDE: Array<{
-  photoNumber: 1 | 2 | 3;
-  photoType: PhotoAngleType;
-  title: string;
-  instruction: string;
-  badge: string;
-}> = [
-  {
-    photoNumber: 1,
-    photoType: 'distant',
-    title: 'Photo 1 · Full View (Distance)',
-    instruction:
-      'Full View — Show the whole body part. Place coin beside the area.',
-    badge: 'Distance Shot',
-  },
-  {
-    photoNumber: 2,
-    photoType: 'medium',
-    title: 'Photo 2 · Medium View (Closer)',
-    instruction:
-      'Medium View — Area should fill about half the frame. Coin beside area.',
-    badge: 'Closer Shot',
-  },
-  {
-    photoNumber: 3,
-    photoType: 'close',
-    title: 'Photo 3 · Close-up (Even Closer)',
-    instruction:
-      'Close-up — Area fills the frame, sharp focus. Coin beside area.',
-    badge: 'Macro Focus',
-  },
-];
 
 async function extractBase64(asset: Asset): Promise<string | undefined> {
   if (asset.base64) {
@@ -96,36 +68,73 @@ export default function ThreePhotoCapture({navigation, route}: Props) {
     submissionId?: string;
     patientId?: string;
     patientDetails?: PatientDetailsDraft;
+    editMode?: boolean;
+    existingSubmission?: SubmissionRecord;
   };
   const role: AppRole = params.role || 'field_worker';
+  const editMode = Boolean(params.editMode);
+  const existingSubmission = params.existingSubmission;
   const [submissionId, setSubmissionId] = useState<string | undefined>(
-    params.submissionId,
+    params.submissionId || existingSubmission?.submission_id,
   );
   const [patientId, setPatientId] = useState<string | undefined>(
-    params.patientId || params.patientDetails?.patientId,
+    params.patientId ||
+      params.patientDetails?.patientId ||
+      existingSubmission?.patient_id,
   );
   const patientDetails: PatientDetailsDraft = params.patientDetails || {
-    patientName: 'Follow-up Patient',
-    patientId: params.patientId,
-    age: 50,
-    weightKg: 65,
-    bpSystolic: 120,
-    bpDiastolic: 80,
-    bloodSugar: 140,
-    comorbidities: [],
-    isFollowup: true,
+    segment: (existingSubmission?.segment as any) || 'foot_ulcer',
+    patientName: existingSubmission?.patient_name || 'Follow-up Patient',
+    patientId: params.patientId || existingSubmission?.patient_id,
+    age: existingSubmission?.patient_age || 50,
+    weightKg: existingSubmission?.patient_weight_kg || 65,
+    bpSystolic: existingSubmission?.bp_systolic || 120,
+    bpDiastolic: existingSubmission?.bp_diastolic || 80,
+    bloodSugar: existingSubmission?.blood_sugar || 140,
+    comorbidities: existingSubmission?.comorbidities || [],
+    isFollowup: Boolean(existingSubmission?.is_followup ?? true),
   };
+
+  const activeSegment =
+    patientDetails.segment || existingSubmission?.segment || 'foot_ulcer';
+  const segMeta = getSegmentMeta(activeSegment);
+  const photoGuide = getPhotoProtocolForSegment(activeSegment);
+  const totalRequired = photoGuide.length;
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [pendingAsset, setPendingAsset] = useState<CapturedPhoto | null>(null);
   const [keptPhotos, setKeptPhotos] = useState<
     Record<number, CapturedPhoto | undefined>
-  >({});
+  >(() => {
+    const initial: Record<number, CapturedPhoto | undefined> = {};
+    (existingSubmission?.photos || []).forEach((p, idx) => {
+      const n = (Number(p.photo_number || idx + 1) as 1 | 2 | 3 | 4 | 5 | 6);
+      if (n >= 1 && n <= totalRequired) {
+        const uri = resolvePhotoUri(p) || '';
+        initial[n] = {
+          photoNumber: n,
+          photoType: (p.photo_type as PhotoAngleType) || 'distant',
+          uri,
+          fileName: `photo_${n}.jpg`,
+          uploaded: true,
+          fileUrl: p.file_url,
+          annotatedUrl: p.annotated_url,
+          qualityPassed: p.quality_passed !== false && p.quality_passed !== 0,
+          blurScore: p.blur_score,
+          coinDetected: Boolean(p.coin_detected),
+        };
+      }
+    });
+    return initial;
+  });
   const [uploading, setUploading] = useState(false);
 
-  const currentStep = PHOTO_GUIDE[activeIndex];
-  const completedCount = [1, 2, 3].filter(n => Boolean(keptPhotos[n])).length;
-  const allKept = completedCount === 3;
+  const safeIndex = Math.min(activeIndex, photoGuide.length - 1);
+  const currentStep = photoGuide[safeIndex];
+  const completedCount = photoGuide.filter(s =>
+    Boolean(keptPhotos[s.photoNumber]),
+  ).length;
+  const allKept = completedCount === totalRequired;
 
   const ensureSubmissionCreated = useCallback(async (): Promise<{
     sid: string;
@@ -262,8 +271,8 @@ export default function ThreePhotoCapture({navigation, route}: Props) {
         [currentStep.photoNumber]: saved,
       }));
       setPendingAsset(null);
-      if (activeIndex < 2) {
-        setActiveIndex(activeIndex + 1);
+      if (safeIndex < totalRequired - 1) {
+        setActiveIndex(safeIndex + 1);
       }
     } catch (err: any) {
       Alert.alert(
@@ -273,23 +282,25 @@ export default function ThreePhotoCapture({navigation, route}: Props) {
     } finally {
       setUploading(false);
     }
-  }, [pendingAsset, ensureSubmissionCreated, currentStep, activeIndex]);
+  }, [pendingAsset, ensureSubmissionCreated, currentStep, safeIndex, totalRequired]);
 
   const proceedNext = () => {
     if (!allKept) {
       Alert.alert(
-        '3 Photos Required',
-        'Capture and keep all 3 photos (Distance, Closer, Even Closer) before proceeding.',
+        `${totalRequired} Photos Required`,
+        `Capture and keep all ${totalRequired} photos for ${segMeta.label} before proceeding.`,
       );
       return;
     }
-    const photos = [keptPhotos[1]!, keptPhotos[2]!, keptPhotos[3]!];
+    const photos = photoGuide.map(s => keptPhotos[s.photoNumber]!);
     const sharedParams = {
       role,
       submissionId,
       patientId,
       patientDetails,
       photos,
+      editMode,
+      existingSubmission,
     };
     if (role === 'doctor') {
       navigation.navigate('ReportUpload', sharedParams);
@@ -309,11 +320,17 @@ export default function ThreePhotoCapture({navigation, route}: Props) {
             <Text style={styles.backText}>← Back</Text>
           </TouchableOpacity>
           <Text style={styles.stepPill}>
-            Photos: {completedCount} / 3 Completed
+            Photos: {completedCount} / {totalRequired} Completed
           </Text>
         </View>
 
-        <Text style={styles.title}>Guided 3-Photo Capture</Text>
+        <Text style={styles.title}>
+          Guided {totalRequired}-Photo Capture
+        </Text>
+        <Text style={styles.segmentBannerText}>
+          Segment: {segMeta.label}
+          {totalRequired === 6 ? ' · 3 Eye (1–3) + 3 Hand (4–6)' : ''}
+        </Text>
         {patientId ? (
           <Text style={styles.patientMeta}>
             Patient: {patientDetails.patientName} · ID: {patientId}
@@ -322,9 +339,9 @@ export default function ThreePhotoCapture({navigation, route}: Props) {
 
         {/* Step Tabs */}
         <View style={styles.tabsRow}>
-          {PHOTO_GUIDE.map((step, idx) => {
+          {photoGuide.map((step, idx) => {
             const done = Boolean(keptPhotos[step.photoNumber]);
-            const selected = idx === activeIndex;
+            const selected = idx === safeIndex;
             return (
               <TouchableOpacity
                 key={step.photoNumber}
@@ -338,7 +355,8 @@ export default function ThreePhotoCapture({navigation, route}: Props) {
                   setActiveIndex(idx);
                 }}>
                 <Text style={styles.tabText}>
-                  {done ? '✓ ' : ''}Photo {step.photoNumber}
+                  {done ? '✓ ' : ''}
+                  {step.badge}
                 </Text>
               </TouchableOpacity>
             );
@@ -439,9 +457,11 @@ export default function ThreePhotoCapture({navigation, route}: Props) {
 
         {/* Summary Thumbnails */}
         <View style={styles.summaryCard}>
-          <Text style={styles.summaryTitle}>Captured Photos Summary</Text>
+          <Text style={styles.summaryTitle}>
+            Captured Photos Summary ({completedCount}/{totalRequired})
+          </Text>
           <View style={styles.thumbsRow}>
-            {PHOTO_GUIDE.map(step => {
+            {photoGuide.map(step => {
               const item = keptPhotos[step.photoNumber];
               return (
                 <TouchableOpacity
@@ -507,16 +527,30 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   title: {fontSize: 24, fontWeight: '900', color: V4_COLORS.text},
+  segmentBannerText: {
+    marginTop: 4,
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FBBF24',
+  },
   patientMeta: {
     marginTop: 4,
     fontSize: 13,
     color: V4_COLORS.mutedText,
     marginBottom: 12,
   },
-  tabsRow: {flexDirection: 'row', gap: 8, marginTop: 10, marginBottom: 14},
+  tabsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 10,
+    marginBottom: 14,
+  },
   tab: {
-    flex: 1,
-    paddingVertical: 10,
+    minWidth: '30%',
+    flexGrow: 1,
+    paddingVertical: 9,
+    paddingHorizontal: 6,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: V4_COLORS.cardBorder,
@@ -638,8 +672,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginBottom: 10,
   },
-  thumbsRow: {flexDirection: 'row', gap: 10},
-  thumbSlot: {flex: 1, alignItems: 'center'},
+  thumbsRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
+  thumbSlot: {width: '31%', alignItems: 'center', marginBottom: 4},
   thumbImg: {
     width: '100%',
     height: 76,

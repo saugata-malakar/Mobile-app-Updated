@@ -1,5 +1,11 @@
 export type AppRole = 'doctor' | 'field_worker' | 'moderator' | 'admin' | 'patient';
 export type WorkerType = 'ASHA' | 'ICDS' | 'CHO';
+export type ScreeningSegment =
+  | 'skin'
+  | 'foot_ulcer'
+  | 'retinopathy'
+  | 'anemia'
+  | 'jaundice';
 
 export interface UserProfile {
   userId: string;
@@ -60,6 +66,7 @@ export interface RegisterResult {
 }
 
 export interface PatientDetailsDraft {
+  segment?: ScreeningSegment;
   patientName: string;
   patientId?: string;
   age: number;
@@ -72,10 +79,19 @@ export interface PatientDetailsDraft {
   isFollowup: boolean;
 }
 
-export type PhotoAngleType = 'distant' | 'medium' | 'close';
+export type PhotoAngleType =
+  | 'distant'
+  | 'medium'
+  | 'close'
+  | 'eye_distant'
+  | 'eye_closer'
+  | 'eye_closeup'
+  | 'hand_distant'
+  | 'hand_closer'
+  | 'hand_closeup';
 
 export interface CapturedPhoto {
-  photoNumber: 1 | 2 | 3;
+  photoNumber: 1 | 2 | 3 | 4 | 5 | 6;
   photoType: PhotoAngleType;
   uri: string;
   base64?: string;
@@ -170,6 +186,16 @@ export interface SubmissionRecord {
   submitter_role: string;
   worker_type?: string | null;
   district?: string | null;
+  segment?: ScreeningSegment | string | null;
+  edit_request_status?: string | null;
+  edit_request_reason?: string | null;
+  edit_requested_at?: string | null;
+  edit_reviewed_by?: string | null;
+  edit_reviewed_at?: string | null;
+  last_edited_at?: string | null;
+  last_edited_by?: string | null;
+  assigned_moderator_id?: string | null;
+  assigned_moderator_name?: string | null;
   status: string;
   ai_quality_passed?: boolean | number | null;
   ai_quality_score?: number | null;

@@ -92,6 +92,7 @@ export async function createSubmission(
     method: 'POST',
     headers,
     body: JSON.stringify({
+      segment: details.segment || 'foot_ulcer',
       patient_id:
         details.isFollowup && details.patientId?.trim()
           ? details.patientId.trim()
@@ -114,6 +115,94 @@ export async function createSubmission(
       worker_type: session?.user.workerType,
     }),
   });
+  return parseJsonOrThrow<SubmissionRecord>(res);
+}
+
+export async function updateSubmission(
+  submissionId: string,
+  updates: {
+    segment?: string;
+    patient_name?: string;
+    patient_age?: number;
+    patient_weight_kg?: number;
+    bp_systolic?: number;
+    bp_diastolic?: number;
+    blood_sugar?: number;
+    comorbidities?: string[];
+    district?: string;
+    diagnosis?: string;
+    severity?: string;
+    treatment_needed?: string;
+    medication?: string;
+  },
+): Promise<SubmissionRecord> {
+  const headers = await authHeaders({'Content-Type': 'application/json'});
+  const res = await fetch(`${getApiBaseUrl()}/api/v1/submissions/${submissionId}`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify(updates),
+  });
+  return parseJsonOrThrow<SubmissionRecord>(res);
+}
+
+export async function requestSubmissionEdit(
+  submissionId: string,
+  reason: string,
+): Promise<SubmissionRecord> {
+  const headers = await authHeaders({'Content-Type': 'application/json'});
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/v1/submissions/${submissionId}/request-edit`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({reason}),
+    },
+  );
+  return parseJsonOrThrow<SubmissionRecord>(res);
+}
+
+export async function getModeratorEditRequests(
+  status?: 'pending' | 'approved' | 'rejected' | 'all',
+): Promise<SubmissionRecord[]> {
+  const headers = await authHeaders();
+  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/v1/moderator/edit-requests${qs}`,
+    {headers},
+  );
+  const data = await parseJsonOrThrow<{requests: SubmissionRecord[]}>(res);
+  return data.requests || [];
+}
+
+export async function approveModeratorEditRequest(
+  submissionId: string,
+  note?: string,
+): Promise<SubmissionRecord> {
+  const headers = await authHeaders({'Content-Type': 'application/json'});
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/v1/moderator/${submissionId}/edit-approve`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(note ? {note} : {}),
+    },
+  );
+  return parseJsonOrThrow<SubmissionRecord>(res);
+}
+
+export async function rejectModeratorEditRequest(
+  submissionId: string,
+  reason?: string,
+): Promise<SubmissionRecord> {
+  const headers = await authHeaders({'Content-Type': 'application/json'});
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/v1/moderator/${submissionId}/edit-reject`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(reason ? {reason} : {}),
+    },
+  );
   return parseJsonOrThrow<SubmissionRecord>(res);
 }
 
