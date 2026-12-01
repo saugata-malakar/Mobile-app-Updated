@@ -111,11 +111,25 @@ def test_register_all_roles_requires_admin_verification(client):
     assert dup.status_code == 400
 
     created_ids = [doc_data["user_id"]]
+
+    # Register Moderator first and verify it immediately appears in /api/v1/auth/moderators
+    reg_mod = client.post(
+        "/api/v1/auth/register",
+        json={"full_name": "Mod Suman", "role": "moderator", "username": "modsuman", "district": "Jhargram", "password": "pass1234"},
+    )
+    assert reg_mod.status_code == 201, reg_mod.text
+    mod_suman_id = reg_mod.json()["data"]["user_id"]
+    created_ids.append(mod_suman_id)
+
+    pub_mods = client.get("/api/v1/auth/moderators").json()["moderators"]
+    assert any(m["user_id"] == mod_suman_id and m["full_name"] == "Mod Suman" for m in pub_mods)
+
+    # Register Field Worker assigned under Mod Suman + another assigned under MOD_MMCH_01 + other roles
     for payload in (
-        {"full_name": "Kalyani Devi", "role": "field_worker", "worker_type": "CHO", "phone": "9000000002", "district": "Jhargram", "password": "pass1234"},
-        {"full_name": "Mod Suman", "role": "moderator", "username": "modsuman", "password": "pass1234"},
+        {"full_name": "Kalyani Devi", "role": "field_worker", "worker_type": "CHO", "phone": "9000000002", "district": "Jhargram", "assigned_moderator_id": mod_suman_id, "password": "pass1234"},
         {"full_name": "Admin Raj", "role": "admin", "email": "raj@admin.in", "password": "pass1234"},
         {"full_name": "Patient Rita", "role": "patient", "phone": "9000000009", "password": "pass1234"},
+        {"full_name": "Sita Rani", "role": "field_worker", "worker_type": "ASHA", "phone": "9000000010", "district": "Bankura", "assigned_moderator_id": "MOD_MMCH_01", "password": "pass1234"},
         {"full_name": "Reject Test", "role": "doctor", "email": "rejectme@kgp.edu", "password": "pass1234"},
     ):
         r = client.post("/api/v1/auth/register", json=payload)
@@ -131,15 +145,15 @@ def test_register_all_roles_requires_admin_verification(client):
 
     pending_list = client.get("/api/v1/admin/users?status=pending", headers=_auth(adm_tok))
     assert pending_list.status_code == 200
-    assert len(pending_list.json()["users"]) >= 6
+    assert len(pending_list.json()["users"]) >= 7
 
-    # Approve doctor, field_worker, moderator, admin, patient; reject rejectme@kgp.edu
-    for uid in created_ids[:5]:
+    # Approve doctor, moderator, field workers, admin, patient; reject rejectme@kgp.edu
+    for uid in created_ids[:6]:
         app_res = client.post(f"/api/v1/admin/users/{uid}/approve", headers=_auth(adm_tok))
         assert app_res.status_code == 200
         assert app_res.json()["user"]["status"] == "active"
 
-    rej_res = client.post(f"/api/v1/admin/users/{created_ids[5]}/reject", headers=_auth(adm_tok))
+    rej_res = client.post(f"/api/v1/admin/users/{created_ids[6]}/reject", headers=_auth(adm_tok))
     assert rej_res.status_code == 200
     assert rej_res.json()["user"]["status"] == "rejected"
 
@@ -271,9 +285,29 @@ def test_asha_moderator_doctor_and_admin_workflow(client):
     assert submitted.status_code == 200
     assert submitted.json()["status"] == "ai_reviewed"
 
+    # Mod Suman sees Kalyani Devi under /moderator/field-workers (and NOT Sita Rani who is under MOD_MMCH_01)
+    my_workers = client.get("/api/v1/moderator/field-workers", headers=_auth(mod_tok)).json()["field_workers"]
+    assert any(w["full_name"] == "Kalyani Devi" and w["pending_moderator_count"] >= 1 for w in my_workers)
+    assert all(w["full_name"] != "Sita Rani" for w in my_workers)
+
+    # Sita Rani (under MOD_MMCH_01) submits a case -> Mod Suman must NOT see or approve it
+    sita_tok = client.post("/api/v1/auth/login", json={"identifier": "9000000010", "password": "pass1234"}).json()["data"]["token"]
+    sita_sub = client.post(
+        "/api/v1/submissions",
+        json={"patient_name": "Bimal Mondal", "patient_age": 55, "blood_sugar": 190.0},
+        headers=_auth(sita_tok),
+    ).json()["submission_id"]
+    for n in (1, 2, 3):
+        client.post(f"/api/v1/submissions/{sita_sub}/photos", data={"photo_number": str(n)}, files={"file": (f"sita_{n}.jpg", jpg, "image/jpeg")}, headers=_auth(sita_tok))
+    client.post(f"/api/v1/submissions/{sita_sub}/submit", headers=_auth(sita_tok))
+
     mq = client.get("/api/v1/moderator/queue", headers=_auth(mod_tok))
     assert mq.status_code == 200
     assert any(x["submission_id"] == sid for x in mq.json()["queue"])
+    assert all(x["submission_id"] != sita_sub for x in mq.json()["queue"])
+
+    forbidden_other = client.post(f"/api/v1/moderator/{sita_sub}/approve", json={"note": "Try"}, headers=_auth(mod_tok))
+    assert forbidden_other.status_code == 403
 
     ma = client.post(
         f"/api/v1/moderator/{sid}/approve",
@@ -312,7 +346,7 @@ def test_asha_moderator_doctor_and_admin_workflow(client):
     assert len(users) >= 10
 
     subs = client.get("/api/v1/admin/submissions", headers=_auth(adm_tok)).json()["submissions"]
-    assert len(subs) == 2
+    assert len(subs) == 3
     assert all(s["photo_count"] == 3 for s in subs)
 
     pays = client.get("/api/v1/admin/payments", headers=_auth(adm_tok)).json()["payments"]

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  fetchModeratorFieldWorkers,
   fetchModeratorQueue,
   fetchMyPayments,
   fetchSubmissionDetail,
@@ -39,6 +40,8 @@ export default function ModeratorDashboard() {
   const user = getStoredUser();
   const [statusTab, setStatusTab] = useState('ai_reviewed');
   const [queue, setQueue] = useState([]);
+  const [fieldWorkers, setFieldWorkers] = useState([]);
+  const [selectedWorkerId, setSelectedWorkerId] = useState('');
   const [selected, setSelected] = useState(null);
   const [earnings, setEarnings] = useState({ total_earned: 0, count: 0 });
   const [loading, setLoading] = useState(true);
@@ -49,15 +52,18 @@ export default function ModeratorDashboard() {
   const [actionBusy, setActionBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
 
-  const loadQueueAndEarnings = async (tab = statusTab) => {
+  const loadQueueAndEarnings = async (tab = statusTab, workerId = selectedWorkerId) => {
     setLoading(true);
     try {
-      const [qRes, pRes] = await Promise.all([
-        fetchModeratorQueue(tab),
+      const [qRes, fwRes, pRes] = await Promise.all([
+        fetchModeratorQueue(tab, workerId),
+        fetchModeratorFieldWorkers().catch(() => ({ field_workers: [] })),
         fetchMyPayments(user?.user_id).catch(() => null),
       ]);
       const items = normalizeArray(qRes, ['queue', 'submissions', 'items']);
+      const workers = normalizeArray(fwRes, ['field_workers', 'users', 'items']);
       setQueue(items);
+      setFieldWorkers(workers);
 
       if (items.length > 0) {
         const keep = items.find((i) => i.submission_id === selected?.submission_id) || items[0];
@@ -95,13 +101,16 @@ export default function ModeratorDashboard() {
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      fetchModeratorQueue(statusTab),
+      fetchModeratorQueue(statusTab, selectedWorkerId),
+      fetchModeratorFieldWorkers().catch(() => ({ field_workers: [] })),
       fetchMyPayments(user?.user_id).catch(() => null),
     ])
-      .then(([qRes, pRes]) => {
+      .then(([qRes, fwRes, pRes]) => {
         if (cancelled) return;
         const items = normalizeArray(qRes, ['queue', 'submissions', 'items']);
+        const workers = normalizeArray(fwRes, ['field_workers', 'users', 'items']);
         setQueue(items);
+        setFieldWorkers(workers);
         if (items.length > 0) {
           const keep = items.find((i) => i.submission_id === selected?.submission_id) || items[0];
           selectSubmission(keep);
@@ -122,7 +131,7 @@ export default function ModeratorDashboard() {
       });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusTab]);
+  }, [statusTab, selectedWorkerId]);
 
   const handleApprove = async () => {
     if (!selected) return;
@@ -196,6 +205,81 @@ export default function ModeratorDashboard() {
             ↻ Refresh Queue
           </button>
         </div>
+      </div>
+
+      {/* Assigned Field Workers Panel */}
+      <div className="p-4 rounded-2xl bg-[#111C38] border border-[#23355E] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+              👥 Field Workers Under You ({fieldWorkers.length})
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              Click any assigned ASHA / ICDS / CHO worker to filter their submitted records for review & Doctor forwarding.
+            </p>
+          </div>
+          {selectedWorkerId && (
+            <button
+              type="button"
+              onClick={() => setSelectedWorkerId('')}
+              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold"
+            >
+              Show All My Workers
+            </button>
+          )}
+        </div>
+
+        {fieldWorkers.length === 0 ? (
+          <p className="text-xs text-slate-400 py-2">
+            No ASHA / ICDS / CHO workers are registered under you yet. When a field worker selects your name at registration, they appear here automatically.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {fieldWorkers.map((fw) => {
+              const isSelectedFw = selectedWorkerId === fw.user_id;
+              return (
+                <button
+                  key={fw.user_id}
+                  type="button"
+                  onClick={() =>
+                    setSelectedWorkerId((prev) => (prev === fw.user_id ? '' : fw.user_id))
+                  }
+                  className={`text-left p-3 rounded-xl border transition-all ${
+                    isSelectedFw
+                      ? 'bg-[#1D2E5E] border-amber-400 ring-1 ring-amber-400/50'
+                      : 'bg-[#0C152E] border-[#22335A] hover:border-slate-500'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white truncate">
+                      {fw.full_name || fw.username}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-[10px] font-bold">
+                      {fw.worker_type || 'ASHA'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {fw.district || 'West Bengal'} · <span className="font-mono">{fw.worker_id || fw.user_id}</span>
+                  </p>
+                  <div className="flex items-center justify-between gap-2 mt-2 text-[10px]">
+                    <span className="text-amber-300 font-bold">
+                      {fw.pending_moderator_count ?? 0} pending
+                    </span>
+                    <span className="text-emerald-300 font-bold">
+                      {fw.approved_count ?? 0} approved
+                    </span>
+                    <span className="text-slate-400">
+                      {fw.total_submissions ?? 0} total
+                    </span>
+                    {fw.status !== 'active' && (
+                      <span className="text-rose-300 uppercase font-bold">{fw.status}</span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Tabs */}

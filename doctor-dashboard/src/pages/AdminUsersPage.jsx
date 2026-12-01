@@ -256,6 +256,11 @@ export default function AdminUsersPage() {
                       </td>
                       <td className="py-3 px-4">
                         <RoleBadge role={u.role} workerType={u.worker_type} />
+                        {u.role === 'field_worker' && (
+                          <p className="text-[10px] text-amber-300 mt-1">
+                            Mod: {u.assigned_moderator_name || u.assigned_moderator_id || 'Unassigned'}
+                          </p>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-slate-300">
                         {u.district || u.specialization || '—'}

@@ -12,9 +12,14 @@ import {
 } from 'react-native';
 import {CommonActions, useFocusEffect} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
-import type {SubmissionRecord, UserProfile} from '../../types/app';
+import type {
+  ModeratorFieldWorkerItem,
+  SubmissionRecord,
+  UserProfile,
+} from '../../types/app';
 import {getAuthSession, logoutV4} from '../../services/authService';
 import {
+  getModeratorFieldWorkers,
   getModeratorQueue,
   getMyPayments,
 } from '../../services/v4WorkflowService';
@@ -26,8 +31,12 @@ type Props = {
 
 export default function ModeratorHomeScreen({navigation}: Props) {
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [tab, setTab] = useState<'pending' | 'history'>('pending');
+  const [tab, setTab] = useState<'pending' | 'workers' | 'history'>('pending');
   const [queue, setQueue] = useState<SubmissionRecord[]>([]);
+  const [fieldWorkers, setFieldWorkers] = useState<ModeratorFieldWorkerItem[]>(
+    [],
+  );
+  const [selectedWorkerId, setSelectedWorkerId] = useState<string>('');
   const [reviewCount, setReviewCount] = useState(0);
   const [totalEarned, setTotalEarned] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -37,10 +46,12 @@ export default function ModeratorHomeScreen({navigation}: Props) {
     const session = await getAuthSession();
     setUser(session?.user || null);
     try {
-      const [items, payData] = await Promise.all([
-        getModeratorQueue(tab === 'pending' ? 'ai_reviewed' : 'all').catch(
+      const queueStatus = tab === 'history' ? 'all' : 'ai_reviewed';
+      const [items, workers, payData] = await Promise.all([
+        getModeratorQueue(queueStatus, selectedWorkerId || undefined).catch(
           () => [],
         ),
+        getModeratorFieldWorkers().catch(() => []),
         getMyPayments().catch(() => ({
           payments: [],
           total_earned: 0,
@@ -48,13 +59,14 @@ export default function ModeratorHomeScreen({navigation}: Props) {
         })),
       ]);
       setQueue(items);
+      setFieldWorkers(workers);
       setReviewCount((payData.payments || []).length);
       setTotalEarned(Number(payData.total_earned || 0));
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [tab]);
+  }, [tab, selectedWorkerId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -127,6 +139,17 @@ export default function ModeratorHomeScreen({navigation}: Props) {
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
+            style={[styles.segBtn, tab === 'workers' && styles.segActive]}
+            onPress={() => setTab('workers')}>
+            <Text
+              style={[
+                styles.segText,
+                tab === 'workers' && styles.segTextActive,
+              ]}>
+              My Workers ({fieldWorkers.length})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
             style={[styles.segBtn, tab === 'history' && styles.segActive]}
             onPress={() => setTab('history')}>
             <Text
@@ -139,8 +162,86 @@ export default function ModeratorHomeScreen({navigation}: Props) {
           </TouchableOpacity>
         </View>
 
+        {selectedWorkerId ? (
+          <View style={styles.workerFilterBar}>
+            <Text style={styles.workerFilterText}>
+              Filtered by:{' '}
+              {fieldWorkers.find(w => w.user_id === selectedWorkerId)
+                ?.full_name || selectedWorkerId}
+            </Text>
+            <TouchableOpacity onPress={() => setSelectedWorkerId('')}>
+              <Text style={styles.workerFilterClear}>Show All Workers ✕</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
         {loading ? (
           <ActivityIndicator color="#F59E0B" style={{marginTop: 24}} />
+        ) : tab === 'workers' ? (
+          fieldWorkers.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyText}>
+                No ASHA / ICDS / CHO workers are registered under you yet. When
+                a field worker selects your name at registration, they appear
+                here automatically.
+              </Text>
+            </View>
+          ) : (
+            fieldWorkers.map(fw => (
+              <TouchableOpacity
+                key={fw.user_id}
+                activeOpacity={0.86}
+                style={styles.card}
+                onPress={() => {
+                  setSelectedWorkerId(fw.user_id);
+                  setTab('pending');
+                }}>
+                <View style={styles.cardTop}>
+                  <View style={{flex: 1}}>
+                    <Text style={styles.patientName}>
+                      {fw.full_name || fw.username || 'Field Worker'}
+                    </Text>
+                    <Text style={styles.collectorLine}>
+                      {fw.worker_type || 'ASHA'} · {fw.district || 'West Bengal'}{' '}
+                      · {fw.worker_id || fw.user_id}
+                    </Text>
+                    {fw.phone ? (
+                      <Text style={styles.collectorLine}>Phone: {fw.phone}</Text>
+                    ) : null}
+                  </View>
+                  <View
+                    style={[
+                      styles.badge,
+                      {
+                        backgroundColor:
+                          fw.status === 'active'
+                            ? 'rgba(34, 197, 94, 0.2)'
+                            : 'rgba(245, 158, 11, 0.22)',
+                      },
+                    ]}>
+                    <Text
+                      style={[
+                        styles.badgeText,
+                        {
+                          color:
+                            fw.status === 'active' ? '#86EFAC' : '#FDE68A',
+                          textTransform: 'uppercase',
+                        },
+                      ]}>
+                      {fw.status || 'active'}
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.cardFooter}>
+                  <Text style={styles.timeText}>
+                    Pending: {fw.pending_moderator_count ?? 0} · Approved:{' '}
+                    {fw.approved_count ?? 0} · Total: {fw.total_submissions ?? 0}
+                  </Text>
+                  <Text style={styles.reviewCta}>View Submissions →</Text>
+                </View>
+              </TouchableOpacity>
+            ))
+          )
         ) : queue.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyText}>
@@ -280,4 +381,18 @@ const styles = StyleSheet.create({
   },
   timeText: {color: 'rgba(148,163,184,0.85)', fontSize: 11},
   reviewCta: {color: '#FBBF24', fontWeight: '800', fontSize: 12},
+  workerFilterBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.45)',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 12,
+  },
+  workerFilterText: {color: '#FDE68A', fontWeight: '800', fontSize: 12},
+  workerFilterClear: {color: '#FCA5A5', fontWeight: '800', fontSize: 12},
 });

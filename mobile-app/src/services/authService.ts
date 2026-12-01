@@ -3,6 +3,7 @@ import {getApiBaseUrl} from '../config/api';
 import type {
   AppRole,
   AuthSession,
+  ModeratorOption,
   RegisterResult,
   UserProfile,
   WorkerType,
@@ -47,6 +48,8 @@ function mapApiUser(raw: any): UserProfile {
       : undefined,
     district: raw?.district || undefined,
     specialization: raw?.specialization || undefined,
+    assignedModeratorId: raw?.assigned_moderator_id || undefined,
+    assignedModeratorName: raw?.assigned_moderator_name || undefined,
     status: raw?.status || (raw?.is_active === false ? 'suspended' : 'active'),
     isActive: raw?.status ? raw.status === 'active' : raw?.is_active !== false,
   };
@@ -203,6 +206,20 @@ export interface RegisterV4Params {
   workerType?: WorkerType;
   district?: string;
   specialization?: string;
+  assignedModeratorId?: string;
+}
+
+export async function fetchPublicModerators(): Promise<ModeratorOption[]> {
+  try {
+    const res = await fetch(`${getApiBaseUrl()}/api/v1/auth/moderators`);
+    if (!res.ok) {
+      return [];
+    }
+    const data = await res.json();
+    return Array.isArray(data?.moderators) ? data.moderators : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function loginWithIdentifier(
@@ -269,6 +286,9 @@ export async function registerUserV4(
     payload.worker_type = params.workerType || 'ASHA';
     if (params.district?.trim()) {
       payload.district = params.district.trim();
+    }
+    if (params.assignedModeratorId?.trim()) {
+      payload.assigned_moderator_id = params.assignedModeratorId.trim();
     }
   }
   if (params.role === 'doctor' && params.specialization?.trim()) {

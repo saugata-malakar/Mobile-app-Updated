@@ -12,8 +12,38 @@ export interface UserProfile {
   workerType?: WorkerType;
   district?: string;
   specialization?: string;
+  assignedModeratorId?: string;
+  assignedModeratorName?: string;
   status?: 'pending' | 'active' | 'rejected' | 'suspended' | string;
   isActive?: boolean;
+}
+
+export interface ModeratorOption {
+  user_id: string;
+  full_name: string;
+  name?: string;
+  username?: string | null;
+  worker_id?: string | null;
+  district?: string | null;
+  status?: string | null;
+}
+
+export interface ModeratorFieldWorkerItem {
+  user_id: string;
+  full_name?: string | null;
+  username?: string | null;
+  worker_id?: string | null;
+  worker_type?: string | null;
+  district?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  status?: string | null;
+  assigned_moderator_id?: string | null;
+  assigned_moderator_name?: string | null;
+  total_submissions?: number;
+  pending_moderator_count?: number;
+  approved_count?: number;
+  rejected_count?: number;
 }
 
 export interface AuthSession {
@@ -192,6 +222,8 @@ export interface AdminUserItem {
   worker_type?: string | null;
   district?: string | null;
   specialization?: string | null;
+  assigned_moderator_id?: string | null;
+  assigned_moderator_name?: string | null;
   status?: string | null;
   is_active?: boolean;
   created_at?: string | null;

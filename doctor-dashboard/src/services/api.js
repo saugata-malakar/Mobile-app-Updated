@@ -12,8 +12,10 @@ import {
   sandboxDoctorValidate,
   sandboxGetRates,
   sandboxGetSubmission,
+  sandboxListModerators,
   sandboxLogin,
   sandboxModeratorApprove,
+  sandboxModeratorFieldWorkers,
   sandboxModeratorQueue,
   sandboxModeratorReject,
   sandboxMyPayments,
@@ -246,6 +248,13 @@ export function getToken() {
 
 // ── Auth APIs ────────────────────────────────────────────────────────────────
 
+export async function fetchPublicModerators() {
+  return withFallback(
+    () => api.get('/api/v1/auth/moderators'),
+    () => sandboxListModerators()
+  );
+}
+
 export async function registerUser(payload) {
   const data = await withFallback(
     () => api.post('/api/v1/auth/register', payload),
@@ -374,10 +383,20 @@ export async function fetchSubmissionDetail(subId) {
 
 // ── Moderator APIs ───────────────────────────────────────────────────────────
 
-export async function fetchModeratorQueue(status) {
+export async function fetchModeratorFieldWorkers() {
   return withFallback(
-    () => api.get('/api/v1/moderator/queue', { params: status ? { status } : {} }),
-    () => sandboxModeratorQueue(status)
+    () => api.get('/api/v1/moderator/field-workers'),
+    () => sandboxModeratorFieldWorkers()
+  );
+}
+
+export async function fetchModeratorQueue(status, workerId = '') {
+  const params = {};
+  if (status) params.status = status;
+  if (workerId) params.worker_id = workerId;
+  return withFallback(
+    () => api.get('/api/v1/moderator/queue', { params }),
+    () => sandboxModeratorQueue(status, workerId)
   );
 }
 

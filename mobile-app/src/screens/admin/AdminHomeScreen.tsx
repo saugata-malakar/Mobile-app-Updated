@@ -475,6 +475,14 @@ export default function AdminHomeScreen({navigation}: Props) {
                       {u.worker_type ? ` (${u.worker_type})` : ''} ·{' '}
                       {u.worker_id || u.email || u.phone}
                     </Text>
+                    {u.role === 'field_worker' && (
+                      <Text style={[styles.rowSub, {color: '#FDE68A'}]}>
+                        Under Mod:{' '}
+                        {u.assigned_moderator_name ||
+                          u.assigned_moderator_id ||
+                          'Unassigned'}
+                      </Text>
+                    )}
                   </View>
                   <View style={[styles.badge, {backgroundColor: badgeBg}]}>
                     <Text

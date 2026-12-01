@@ -133,6 +133,7 @@ class WorkflowRegisterPayload(BaseModel):
     worker_type: Optional[str] = None
     district: Optional[str] = None
     specialization: Optional[str] = None
+    assigned_moderator_id: Optional[str] = None
     password: str
 
 
@@ -195,6 +196,7 @@ class AdminUserPatchPayload(BaseModel):
     role: Optional[str] = None
     district: Optional[str] = None
     worker_type: Optional[str] = None
+    assigned_moderator_id: Optional[str] = None
 
 
 class AdminOverridePayload(BaseModel):
@@ -252,6 +254,8 @@ def create_workflow_router(
                     worker_type TEXT,
                     district TEXT,
                     specialization TEXT,
+                    assigned_moderator_id TEXT,
+                    assigned_moderator_name TEXT,
                     status TEXT DEFAULT 'active',
                     created_at TEXT
                 )
@@ -264,6 +268,8 @@ def create_workflow_router(
                     submitted_by_name TEXT,
                     submitter_role TEXT,
                     worker_type TEXT,
+                    assigned_moderator_id TEXT,
+                    assigned_moderator_name TEXT,
                     status TEXT,
                     is_followup INTEGER DEFAULT 0,
                     original_submission_id TEXT,
@@ -342,6 +348,17 @@ def create_workflow_router(
                 )
             """)
 
+            # Safe migrations for pre-existing DBs
+            user_cols = {r[1] for r in c.execute("PRAGMA table_info(app_users)").fetchall()}
+            for col in ("assigned_moderator_id", "assigned_moderator_name"):
+                if col not in user_cols:
+                    c.execute(f"ALTER TABLE app_users ADD COLUMN {col} TEXT")
+
+            sub_cols = {r[1] for r in c.execute("PRAGMA table_info(workflow_submissions)").fetchall()}
+            for col in ("assigned_moderator_id", "assigned_moderator_name"):
+                if col not in sub_cols:
+                    c.execute(f"ALTER TABLE workflow_submissions ADD COLUMN {col} TEXT")
+
             # Seed default rates
             for r_key, r_amt in DEFAULT_RATES.items():
                 c.execute(
@@ -407,7 +424,16 @@ def create_workflow_router(
                     demo_users,
                 )
 
-            # Ensure demo patient exists even on existing DBs
+            # Ensure demo patient exists & demo field workers link to MOD_MMCH_01 on existing DBs
+            c.execute(
+                """
+                UPDATE app_users
+                SET assigned_moderator_id = 'MOD_MMCH_01',
+                    assigned_moderator_name = 'Priya Banerjee'
+                WHERE user_id IN ('ASHA_WB_0042', 'ICDS_WB_0010', 'CHO_WB_0015')
+                  AND (assigned_moderator_id IS NULL OR assigned_moderator_id = '')
+                """
+            )
             c.execute("SELECT COUNT(*) FROM app_users WHERE user_id = 'PAT_KGP_01'")
             if c.fetchone()[0] == 0:
                 c.execute(
@@ -432,6 +458,7 @@ def create_workflow_router(
     # ── Query & Helper Utilities ──────────────────────────────────────────────
 
     def _serialize_user(row: sqlite3.Row) -> dict:
+        keys = set(row.keys())
         return {
             "user_id": row["user_id"],
             "email": row["email"],
@@ -444,6 +471,8 @@ def create_workflow_router(
             "worker_type": row["worker_type"],
             "district": row["district"],
             "specialization": row["specialization"],
+            "assigned_moderator_id": row["assigned_moderator_id"] if "assigned_moderator_id" in keys else None,
+            "assigned_moderator_name": row["assigned_moderator_name"] if "assigned_moderator_name" in keys else None,
             "status": row["status"],
             "created_at": row["created_at"],
         }
@@ -694,6 +723,33 @@ def create_workflow_router(
             )
             worker_id = f"{prefix}_{uuid.uuid4().hex[:6].upper()}"
 
+        assigned_mod_id = _clean_str(payload.assigned_moderator_id)
+        assigned_mod_name = None
+        if role == "field_worker" and assigned_mod_id:
+            conn = _connect(_primary_db())
+            try:
+                mod_row = conn.execute(
+                    """
+                    SELECT user_id, full_name, role, status
+                    FROM app_users
+                    WHERE LOWER(user_id) = LOWER(?)
+                       OR LOWER(COALESCE(worker_id, '')) = LOWER(?)
+                       OR LOWER(COALESCE(username, '')) = LOWER(?)
+                    LIMIT 1
+                    """,
+                    (assigned_mod_id, assigned_mod_id, assigned_mod_id),
+                ).fetchone()
+                if not mod_row or mod_row["role"] != "moderator":
+                    raise HTTPException(status_code=400, detail="Selected moderator was not found")
+                if mod_row["status"] in ("rejected", "suspended"):
+                    raise HTTPException(status_code=400, detail="Selected moderator is not eligible")
+                assigned_mod_id = mod_row["user_id"]
+                assigned_mod_name = mod_row["full_name"]
+            finally:
+                conn.close()
+        elif role != "field_worker":
+            assigned_mod_id = None
+
         user_id = worker_id
         now_iso = datetime.utcnow().isoformat()
         pw_hash = _hash_password(payload.password)
@@ -703,13 +759,15 @@ def create_workflow_router(
                 """
                 INSERT INTO app_users (
                     user_id, email, phone, username, worker_id, password_hash,
-                    full_name, role, worker_type, district, specialization, status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+                    full_name, role, worker_type, district, specialization,
+                    assigned_moderator_id, assigned_moderator_name, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
                 """,
                 (
                     user_id, email, phone, username, worker_id, pw_hash,
                     full_name, role, worker_type, _clean_str(payload.district),
-                    _clean_str(payload.specialization), now_iso,
+                    _clean_str(payload.specialization),
+                    assigned_mod_id, assigned_mod_name, now_iso,
                 ),
             )
             row = conn.execute("SELECT * FROM app_users WHERE user_id = ?", (user_id,)).fetchone()
@@ -728,10 +786,43 @@ def create_workflow_router(
                 "phone": user_obj["phone"],
                 "worker_id": user_obj["worker_id"],
                 "worker_type": user_obj["worker_type"],
+                "assigned_moderator_id": user_obj["assigned_moderator_id"],
+                "assigned_moderator_name": user_obj["assigned_moderator_name"],
                 "user": user_obj,
                 "message": "Registration submitted. An Administrator must verify and approve your account before login.",
             },
         }
+
+    @router.get("/api/v1/auth/moderators")
+    def list_public_moderators():
+        """Public directory of registered moderators for Field Worker registration dropdown."""
+        conn = _connect(_primary_db())
+        try:
+            rows = conn.execute(
+                """
+                SELECT user_id, full_name, username, worker_id, district, status, created_at
+                FROM app_users
+                WHERE LOWER(role) = 'moderator'
+                  AND LOWER(COALESCE(status, 'active')) NOT IN ('rejected', 'suspended')
+                ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, created_at DESC
+                """
+            ).fetchall()
+            moderators = [
+                {
+                    "user_id": r["user_id"],
+                    "full_name": r["full_name"],
+                    "name": r["full_name"],
+                    "username": r["username"],
+                    "worker_id": r["worker_id"],
+                    "district": r["district"],
+                    "status": r["status"],
+                    "created_at": r["created_at"],
+                }
+                for r in rows
+            ]
+        finally:
+            conn.close()
+        return {"moderators": moderators}
 
     @router.post("/api/v1/auth/login")
     @router.post("/api/v1/auth/doctor/login")
@@ -829,6 +920,20 @@ def create_workflow_router(
         submitter_name = (auth_user["full_name"] if auth_user else None) or _clean_str(payload.submitted_by_name) or submitter_id
         worker_type = (auth_user.get("worker_type") if auth_user else None) or _clean_str(payload.worker_type)
         district = _clean_str(payload.district) or (auth_user.get("district") if auth_user else None)
+        assigned_mod_id = auth_user.get("assigned_moderator_id") if auth_user else None
+        assigned_mod_name = auth_user.get("assigned_moderator_name") if auth_user else None
+        if not assigned_mod_id and submitter_id:
+            conn_lookup = _connect(_primary_db())
+            try:
+                u_row = conn_lookup.execute(
+                    "SELECT assigned_moderator_id, assigned_moderator_name FROM app_users WHERE user_id = ?",
+                    (submitter_id,),
+                ).fetchone()
+                if u_row:
+                    assigned_mod_id = u_row["assigned_moderator_id"]
+                    assigned_mod_name = u_row["assigned_moderator_name"]
+            finally:
+                conn_lookup.close()
 
         patient_id = _clean_str(payload.patient_id)
         if payload.original_submission_id and not patient_id:
@@ -851,14 +956,16 @@ def create_workflow_router(
                 """
                 INSERT INTO workflow_submissions (
                     submission_id, patient_id, submitted_by_user_id, submitted_by_name,
-                    submitter_role, worker_type, status, is_followup, original_submission_id,
+                    submitter_role, worker_type, assigned_moderator_id, assigned_moderator_name,
+                    status, is_followup, original_submission_id,
                     patient_name, patient_age, patient_weight_kg, bp_systolic, bp_diastolic,
                     blood_sugar, comorbidities_json, district, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     submission_id, patient_id, submitter_id, submitter_name,
-                    submitter_role, worker_type, 1 if (payload.is_followup or payload.original_submission_id) else 0,
+                    submitter_role, worker_type, assigned_mod_id, assigned_mod_name,
+                    1 if (payload.is_followup or payload.original_submission_id) else 0,
                     payload.original_submission_id, _clean_str(payload.patient_name),
                     payload.patient_age, payload.patient_weight_kg, bp_sys, bp_dia,
                     sugar, comorb_json, district, now_iso, now_iso,
@@ -1291,34 +1398,97 @@ def create_workflow_router(
             raise HTTPException(status_code=404, detail="Submission not found")
         return sub
 
-    # ── 3. Moderator Queue & Review ───────────────────────────────────────────
+    # ── 3. Moderator Queue, Assigned Workers & Review ─────────────────────────
+
+    @router.get("/api/v1/moderator/field-workers")
+    def moderator_field_workers(
+        moderator_id: Optional[str] = Query(default=None),
+        authorization: Optional[str] = Header(default=None),
+    ):
+        actor = _require_user(authorization, allowed_roles={"moderator", "admin"})
+        target_mod_id = actor["user_id"] if actor["role"] == "moderator" else _clean_str(moderator_id)
+
+        conn = _connect(_primary_db())
+        try:
+            if target_mod_id:
+                worker_rows = conn.execute(
+                    """
+                    SELECT * FROM app_users
+                    WHERE LOWER(role) = 'field_worker'
+                      AND LOWER(COALESCE(assigned_moderator_id, '')) = LOWER(?)
+                    ORDER BY created_at DESC
+                    """,
+                    (target_mod_id,),
+                ).fetchall()
+            else:
+                worker_rows = conn.execute(
+                    """
+                    SELECT * FROM app_users
+                    WHERE LOWER(role) = 'field_worker'
+                    ORDER BY created_at DESC
+                    """
+                ).fetchall()
+
+            workers = []
+            for r in worker_rows:
+                u = _serialize_user(r)
+                counts = conn.execute(
+                    """
+                    SELECT
+                        COUNT(*) as total,
+                        SUM(CASE WHEN status = 'ai_reviewed' THEN 1 ELSE 0 END) as pending_mod,
+                        SUM(CASE WHEN status IN ('moderator_approved', 'accepted') THEN 1 ELSE 0 END) as approved,
+                        SUM(CASE WHEN status IN ('moderator_rejected', 'rejected') THEN 1 ELSE 0 END) as rejected
+                    FROM workflow_submissions
+                    WHERE submitted_by_user_id = ?
+                    """,
+                    (u["user_id"],),
+                ).fetchone()
+                u["total_submissions"] = int(counts["total"] or 0)
+                u["pending_moderator_count"] = int(counts["pending_mod"] or 0)
+                u["approved_count"] = int(counts["approved"] or 0)
+                u["rejected_count"] = int(counts["rejected"] or 0)
+                workers.append(u)
+        finally:
+            conn.close()
+        return {"field_workers": workers}
 
     @router.get("/api/v1/moderator/queue")
     def moderator_queue(
         status_filter: str = Query(default="ai_reviewed", alias="status"),
+        worker_id: Optional[str] = Query(default=None),
         authorization: Optional[str] = Header(default=None),
     ):
-        _require_user(authorization, allowed_roles={"moderator", "admin"})
+        actor = _require_user(authorization, allowed_roles={"moderator", "admin"})
         conn = _connect(_primary_db())
         try:
+            sql = """
+                SELECT ws.submission_id
+                FROM workflow_submissions ws
+                LEFT JOIN app_users u ON ws.submitted_by_user_id = u.user_id
+                WHERE ws.submitter_role = 'field_worker'
+            """
+            params: List[Any] = []
+            if actor["role"] == "moderator":
+                sql += """
+                  AND (
+                      LOWER(COALESCE(ws.assigned_moderator_id, u.assigned_moderator_id, '')) = LOWER(?)
+                      OR COALESCE(ws.assigned_moderator_id, u.assigned_moderator_id, '') = ''
+                  )
+                """
+                params.append(actor["user_id"])
+
+            if worker_id:
+                sql += " AND LOWER(ws.submitted_by_user_id) = LOWER(?)"
+                params.append(worker_id.strip())
+
             if status_filter == "all":
-                rows = conn.execute(
-                    """
-                    SELECT submission_id FROM workflow_submissions
-                    WHERE submitter_role = 'field_worker'
-                      AND status IN ('ai_reviewed', 'moderator_approved', 'moderator_rejected', 'accepted')
-                    ORDER BY created_at DESC
-                    """
-                ).fetchall()
+                sql += " AND ws.status IN ('ai_reviewed', 'moderator_approved', 'moderator_rejected', 'accepted') ORDER BY ws.created_at DESC"
             else:
-                rows = conn.execute(
-                    """
-                    SELECT submission_id FROM workflow_submissions
-                    WHERE submitter_role = 'field_worker' AND status = ?
-                    ORDER BY created_at ASC
-                    """,
-                    (status_filter,),
-                ).fetchall()
+                sql += " AND ws.status = ? ORDER BY ws.created_at ASC"
+                params.append(status_filter)
+
+            rows = conn.execute(sql, params).fetchall()
         finally:
             conn.close()
 
@@ -1335,6 +1505,10 @@ def create_workflow_router(
         sub = _fetch_submission_full(submission_id)
         if not sub:
             raise HTTPException(status_code=404, detail="Submission not found")
+        if mod["role"] == "moderator":
+            owner_mod = sub.get("assigned_moderator_id")
+            if owner_mod and owner_mod.lower() != mod["user_id"].lower():
+                raise HTTPException(status_code=403, detail="This submission belongs to a field worker assigned to another moderator")
         if sub["status"] != "ai_reviewed":
             raise HTTPException(status_code=400, detail=f"Submission status is '{sub['status']}', expected 'ai_reviewed'")
 
@@ -1371,6 +1545,10 @@ def create_workflow_router(
         sub = _fetch_submission_full(submission_id)
         if not sub:
             raise HTTPException(status_code=404, detail="Submission not found")
+        if mod["role"] == "moderator":
+            owner_mod = sub.get("assigned_moderator_id")
+            if owner_mod and owner_mod.lower() != mod["user_id"].lower():
+                raise HTTPException(status_code=403, detail="This submission belongs to a field worker assigned to another moderator")
         if sub["status"] != "ai_reviewed":
             raise HTTPException(status_code=400, detail=f"Submission status is '{sub['status']}', expected 'ai_reviewed'")
         if not _clean_str(payload.reason):
@@ -1605,6 +1783,26 @@ def create_workflow_router(
         if payload.worker_type is not None:
             updates.append("worker_type = ?")
             params.append(_clean_str(payload.worker_type))
+        if payload.assigned_moderator_id is not None:
+            mod_ident = _clean_str(payload.assigned_moderator_id)
+            if not mod_ident:
+                updates.append("assigned_moderator_id = NULL")
+                updates.append("assigned_moderator_name = NULL")
+            else:
+                conn_lookup = _connect(_primary_db())
+                try:
+                    mod_row = conn_lookup.execute(
+                        "SELECT user_id, full_name, role FROM app_users WHERE LOWER(user_id) = LOWER(?) LIMIT 1",
+                        (mod_ident,),
+                    ).fetchone()
+                finally:
+                    conn_lookup.close()
+                if not mod_row or mod_row["role"] != "moderator":
+                    raise HTTPException(status_code=400, detail="Assigned moderator not found")
+                updates.append("assigned_moderator_id = ?")
+                params.append(mod_row["user_id"])
+                updates.append("assigned_moderator_name = ?")
+                params.append(mod_row["full_name"])
 
         if not updates:
             raise HTTPException(status_code=400, detail="No fields to update")

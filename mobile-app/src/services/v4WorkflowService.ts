@@ -5,6 +5,7 @@ import type {
   CapturedPhoto,
   ClinicalNoteDraft,
   MedicalReportFile,
+  ModeratorFieldWorkerItem,
   PatientDetailsDraft,
   PaymentItem,
   SubmissionPhotoItem,
@@ -270,11 +271,32 @@ export async function getMyPayments(): Promise<{
 }
 
 // ── Moderator APIs ────────────────────────────────────────────────────────────
+export async function getModeratorFieldWorkers(): Promise<
+  ModeratorFieldWorkerItem[]
+> {
+  const headers = await authHeaders();
+  const res = await fetch(`${getApiBaseUrl()}/api/v1/moderator/field-workers`, {
+    headers,
+  });
+  const data = await parseJsonOrThrow<{
+    field_workers: ModeratorFieldWorkerItem[];
+  }>(res);
+  return data.field_workers || [];
+}
+
 export async function getModeratorQueue(
   status?: 'all' | 'ai_reviewed' | 'moderator_approved' | 'moderator_rejected',
+  workerId?: string,
 ): Promise<SubmissionRecord[]> {
   const headers = await authHeaders();
-  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  const params: string[] = [];
+  if (status) {
+    params.push(`status=${encodeURIComponent(status)}`);
+  }
+  if (workerId) {
+    params.push(`worker_id=${encodeURIComponent(workerId)}`);
+  }
+  const qs = params.length ? `?${params.join('&')}` : '';
   const res = await fetch(`${getApiBaseUrl()}/api/v1/moderator/queue${qs}`, {
     headers,
   });
@@ -380,6 +402,7 @@ export async function updateAdminUser(
     status?: 'pending' | 'active' | 'rejected' | 'suspended';
     role?: string;
     district?: string;
+    assigned_moderator_id?: string;
   },
 ): Promise<AdminUserItem> {
   const headers = await authHeaders({'Content-Type': 'application/json'});

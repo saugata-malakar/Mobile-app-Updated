@@ -44,16 +44,16 @@ Version **4.0.0** unifies the **Android Mobile App** (`com.iitkgp.diabetescareai
 
 ### 2. 📋 ASHA / ICDS / CHO (`field_worker`)
 * **Field Collection Flow**:
-  1. Register (select `ASHA`, `ICDS`, or `CHO` + District) or sign in.
+  1. Register (select `ASHA`, `ICDS`, or `CHO` + District + **select your supervising Moderator from the live dropdown**) or sign in.
   2. Enter Patient Details (Name, Age, Weight, BP, Blood Sugar, Comorbidities / Follow-up ID).
   3. Capture or upload **3 System/Gallery Photos** (`Distance` → `Closer` → `Even closer`, coin beside area).
   4. Submit **without** writing diagnosis, severity, treatment, or medication.
-  5. Pipeline: **AI Quality Check** → **Moderator Review** (`₹20`) → **Doctor Completion** (`₹30`) → **Accepted & Paid** (`Field Collector ₹50`, total `₹100`).
+  5. Pipeline: **AI Quality Check** → **Assigned Moderator Review** (`₹20`) → **Doctor Completion** (`₹30`) → **Accepted & Paid** (`Field Collector ₹50`, total `₹100`).
 
 ### 3. 🔍 Moderator (`moderator`)
-* Reviews ASHA/ICDS/CHO records that passed AI quality checks in both the **Mobile App** and **Website (`/moderator`)**.
-* Inspects patient vitals, AI quality scores, and zoomable 3-angle photos.
-* **Approve** (`₹20` credited, forwards to Doctor Queue) or **Reject** (mandatory rejection reason).
+* Sees **all Field Workers (`ASHA` / `ICDS` / `CHO`) registered under them** (`My Field Workers` panel + per-worker pending/approved counts) in both the **Mobile App** and **Website (`/moderator`)**.
+* Newly registered Moderators appear automatically in the ASHA/ICDS/CHO registration dropdown.
+* Inspects assigned field workers' submissions (vitals, AI quality scores, zoomable 3-angle photos), filters by worker, and **Approves** (`₹20` credited, forwards to Doctor Validation Queue) or **Rejects** (mandatory rejection reason).
 
 ### 4. ⚙️ Admin (`admin` — All-Access Governance & Verification Gate)
 * Full control center in both **Website (`/admin-overview`, `/admin/users`, `/admin/submissions`, `/admin/payments`)** and **Mobile App (`AdminHomeScreen`)**:

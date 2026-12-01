@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   SafeAreaView,
   ScrollView,
@@ -15,8 +16,9 @@ import {
 } from 'react-native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import type {RouteProp} from '@react-navigation/native';
-import type {AppRole, WorkerType} from '../types/app';
+import type {AppRole, ModeratorOption, WorkerType} from '../types/app';
 import {
+  fetchPublicModerators,
   getHomeParamsForRole,
   getHomeRouteForRole,
   getSavedLoginCredentials,
@@ -51,17 +53,39 @@ export default function LoginScreen({navigation, route}: Props) {
   const [workerType, setWorkerType] = useState<WorkerType>('ASHA');
   const [district, setDistrict] = useState('');
   const [specialization, setSpecialization] = useState('');
+  const [moderators, setModerators] = useState<ModeratorOption[]>([]);
+  const [assignedModeratorId, setAssignedModeratorId] = useState('');
+  const [modPickerOpen, setModPickerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
 
+  const loadModerators = useCallback(async () => {
+    const list = await fetchPublicModerators();
+    setModerators(list);
+    setAssignedModeratorId(prev => {
+      if (prev && list.some(m => m.user_id === prev)) {
+        return prev;
+      }
+      return list[0]?.user_id || '';
+    });
+  }, []);
+
   useEffect(() => {
-    initApiBaseUrl();
+    initApiBaseUrl().then(() => {
+      loadModerators();
+    });
     getSavedLoginCredentials(role).then(saved => {
       if (saved) {
         setHasSaved(true);
       }
     });
-  }, [role]);
+  }, [role, loadModerators]);
+
+  useEffect(() => {
+    if (mode === 'register') {
+      loadModerators();
+    }
+  }, [mode, loadModerators]);
 
   const title = useMemo(() => {
     switch (role) {
@@ -127,6 +151,17 @@ export default function LoginScreen({navigation, route}: Props) {
       Alert.alert('Password Too Short', 'Password must be at least 4 characters.');
       return;
     }
+    if (
+      role === 'field_worker' &&
+      moderators.length > 0 &&
+      !assignedModeratorId
+    ) {
+      Alert.alert(
+        'Moderator Required',
+        'Please select the Moderator under whom this field worker will report.',
+      );
+      return;
+    }
 
     setBusy(true);
     try {
@@ -140,9 +175,16 @@ export default function LoginScreen({navigation, route}: Props) {
         role,
         workerType: role === 'field_worker' ? workerType : undefined,
         district: role === 'field_worker' ? district.trim() || undefined : undefined,
+        assignedModeratorId:
+          role === 'field_worker'
+            ? assignedModeratorId || undefined
+            : undefined,
         specialization:
           role === 'doctor' ? specialization.trim() || undefined : undefined,
       });
+      if (role === 'moderator') {
+        loadModerators();
+      }
       if (res.pendingApproval || !res.session) {
         Alert.alert(
           'Pending Admin Verification',
@@ -171,7 +213,10 @@ export default function LoginScreen({navigation, route}: Props) {
     usernameOrWorkerId,
     workerType,
     district,
+    assignedModeratorId,
+    moderators.length,
     specialization,
+    loadModerators,
     navigation,
   ]);
 
@@ -305,6 +350,40 @@ export default function LoginScreen({navigation, route}: Props) {
                       style={styles.input}
                     />
                   </View>
+
+                  <View style={styles.field}>
+                    <View style={styles.modLabelRow}>
+                      <Text style={styles.label}>Assign Under Moderator *</Text>
+                      <TouchableOpacity onPress={loadModerators}>
+                        <Text style={styles.modRefreshText}>↻ Refresh</Text>
+                      </TouchableOpacity>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.dropdownBtn}
+                      onPress={() => {
+                        loadModerators();
+                        setModPickerOpen(true);
+                      }}>
+                      <Text style={styles.dropdownBtnText} numberOfLines={1}>
+                        {(() => {
+                          const chosen = moderators.find(
+                            m => m.user_id === assignedModeratorId,
+                          );
+                          if (!chosen) {
+                            return moderators.length === 0
+                              ? 'No moderators registered yet'
+                              : 'Select Moderator ▼';
+                          }
+                          return `${chosen.full_name} (${
+                            chosen.worker_id || chosen.user_id
+                          })${
+                            chosen.status === 'pending' ? ' [Pending Verify]' : ''
+                          }`;
+                        })()}
+                      </Text>
+                      <Text style={styles.dropdownArrow}>▼</Text>
+                    </TouchableOpacity>
+                  </View>
                 </>
               )}
 
@@ -380,6 +459,61 @@ export default function LoginScreen({navigation, route}: Props) {
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <Modal
+        visible={modPickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setModPickerOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modLabelRow}>
+              <Text style={styles.modalTitle}>Select Your Moderator</Text>
+              <TouchableOpacity onPress={loadModerators}>
+                <Text style={styles.modRefreshText}>↻ Refresh</Text>
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{maxHeight: 280, marginTop: 10}}>
+              {moderators.length === 0 ? (
+                <Text style={styles.sub}>
+                  No Moderators registered yet. Register a Moderator first.
+                </Text>
+              ) : (
+                moderators.map(mod => {
+                  const active = mod.user_id === assignedModeratorId;
+                  return (
+                    <TouchableOpacity
+                      key={mod.user_id}
+                      style={[
+                        styles.modOptionBtn,
+                        active && styles.modOptionActive,
+                      ]}
+                      onPress={() => {
+                        setAssignedModeratorId(mod.user_id);
+                        setModPickerOpen(false);
+                      }}>
+                      <Text style={styles.modOptionName}>
+                        {active ? '✓ ' : ''}
+                        {mod.full_name}
+                        {mod.status === 'pending' ? ' (Pending Verify)' : ''}
+                      </Text>
+                      <Text style={styles.modOptionSub}>
+                        ID: {mod.worker_id || mod.user_id}
+                        {mod.district ? ` · ${mod.district}` : ''}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+            </ScrollView>
+            <TouchableOpacity
+              style={[styles.primary, {backgroundColor: '#334155', marginTop: 12}]}
+              onPress={() => setModPickerOpen(false)}>
+              <Text style={styles.primaryText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -472,4 +606,57 @@ const styles = StyleSheet.create({
   primaryText: {color: '#FFFFFF', fontWeight: '900', fontSize: 16},
   link: {marginTop: 18, alignItems: 'center'},
   linkText: {color: '#93C5FD', fontWeight: '800', fontSize: 14},
+  modLabelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  modRefreshText: {color: '#93C5FD', fontSize: 12, fontWeight: '800'},
+  dropdownBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: V4_COLORS.cardBorder,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    backgroundColor: V4_COLORS.inputBg,
+    gap: 8,
+  },
+  dropdownBtnText: {
+    flex: 1,
+    color: V4_COLORS.text,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  dropdownArrow: {color: '#93C5FD', fontSize: 12, fontWeight: '800'},
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    backgroundColor: V4_COLORS.cardSolid,
+    borderRadius: 16,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: V4_COLORS.cardBorder,
+  },
+  modalTitle: {color: V4_COLORS.text, fontSize: 17, fontWeight: '900'},
+  modOptionBtn: {
+    backgroundColor: V4_COLORS.inputBg,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: V4_COLORS.cardBorder,
+    padding: 12,
+    marginBottom: 8,
+  },
+  modOptionActive: {
+    borderColor: V4_COLORS.primary,
+    backgroundColor: 'rgba(37, 99, 235, 0.2)',
+  },
+  modOptionName: {color: V4_COLORS.text, fontWeight: '800', fontSize: 14},
+  modOptionSub: {color: '#93C5FD', fontSize: 11, marginTop: 2},
 });

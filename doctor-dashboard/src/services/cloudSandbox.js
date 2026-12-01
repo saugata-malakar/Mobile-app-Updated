@@ -40,6 +40,8 @@ const SEEDED_USERS = [
     role: 'field_worker',
     worker_type: 'ASHA',
     district: 'Paschim Medinipur',
+    assigned_moderator_id: 'MOD_MMCH_01',
+    assigned_moderator_name: 'QA Moderator',
     status: 'active',
     created_at: '2026-10-01T09:05:00.000Z',
   },
@@ -54,6 +56,8 @@ const SEEDED_USERS = [
     role: 'field_worker',
     worker_type: 'ICDS',
     district: 'Jhargram',
+    assigned_moderator_id: 'MOD_MMCH_01',
+    assigned_moderator_name: 'QA Moderator',
     status: 'active',
     created_at: '2026-10-01T09:10:00.000Z',
   },
@@ -68,6 +72,8 @@ const SEEDED_USERS = [
     role: 'field_worker',
     worker_type: 'CHO',
     district: 'Bankura',
+    assigned_moderator_id: 'MOD_MMCH_01',
+    assigned_moderator_name: 'QA Moderator',
     status: 'active',
     created_at: '2026-10-01T09:15:00.000Z',
   },
@@ -216,6 +222,22 @@ export function sandboxRegister(payload) {
   const role = (payload.role || 'field_worker').toLowerCase();
   const prefix =
     role === 'doctor' ? 'DOC' : role === 'moderator' ? 'MOD' : role === 'admin' ? 'ADM' : role === 'patient' ? 'PAT' : 'FW';
+  let assignedModId = payload.assigned_moderator_id?.trim() || '';
+  let assignedModName = '';
+  if (role === 'field_worker' && assignedModId) {
+    const modUser = users.find(
+      (u) =>
+        u.role === 'moderator' &&
+        (u.user_id === assignedModId || u.worker_id === assignedModId || u.username === assignedModId)
+    );
+    if (modUser) {
+      assignedModId = modUser.user_id;
+      assignedModName = modUser.full_name;
+    }
+  } else {
+    assignedModId = '';
+  }
+
   const newUser = {
     user_id: uid(prefix),
     email: payload.email?.trim() || '',
@@ -228,6 +250,8 @@ export function sandboxRegister(payload) {
     worker_type: role === 'field_worker' ? payload.worker_type || 'ASHA' : '',
     district: payload.district?.trim() || 'Paschim Medinipur',
     specialization: payload.specialization?.trim() || '',
+    assigned_moderator_id: assignedModId || null,
+    assigned_moderator_name: assignedModName || null,
     status: 'pending',
     created_at: new Date().toISOString(),
   };
@@ -242,10 +266,20 @@ export function sandboxRegister(payload) {
     role: safe.role,
     user_id: safe.user_id,
     name: safe.full_name,
+    assigned_moderator_id: safe.assigned_moderator_id,
+    assigned_moderator_name: safe.assigned_moderator_name,
     user: safe,
     message: 'Registration submitted. An Administrator must verify and approve your account before login.',
     sandbox_mode: true,
   };
+}
+
+export function sandboxListModerators() {
+  const mods = getUsers()
+    .filter((u) => u.role === 'moderator' && !['rejected', 'suspended'].includes(u.status))
+    .map(sanitizeUser);
+  mods.sort((a, b) => (a.status === 'active' ? -1 : 1) - (b.status === 'active' ? -1 : 1));
+  return { moderators: mods };
 }
 
 export function sandboxLogin(identifier, password) {
@@ -286,15 +320,20 @@ export function sandboxLogin(identifier, password) {
 
 export function sandboxCreateSubmission(payload) {
   const cu = currentSessionUser();
+  const users = getUsers();
+  const submitterId = payload.submitted_by_user_id || cu.user_id;
+  const submitterUser = users.find((u) => u.user_id === submitterId) || cu;
   const subs = getSubs();
   const now = new Date().toISOString();
   const sub = {
     submission_id: uid('SUB'),
     patient_id: payload.patient_id?.trim() || uid('PAT_KGP'),
-    submitted_by_user_id: payload.submitted_by_user_id || cu.user_id,
+    submitted_by_user_id: submitterId,
     submitted_by_name: payload.submitted_by_name || cu.full_name,
     submitter_role: payload.submitter_role || cu.role || 'field_worker',
     worker_type: payload.worker_type || cu.worker_type || '',
+    assigned_moderator_id: submitterUser?.assigned_moderator_id || null,
+    assigned_moderator_name: submitterUser?.assigned_moderator_name || null,
     status: 'draft',
     is_followup: payload.is_followup ? 1 : 0,
     patient_name: payload.patient_name || 'Patient',
@@ -427,8 +466,40 @@ export function sandboxGetSubmission(subId) {
   return getSubs().find((s) => s.submission_id === subId) || null;
 }
 
-export function sandboxModeratorQueue(status = 'ai_reviewed') {
-  const subs = getSubs().filter((s) => s.submitter_role === 'field_worker');
+export function sandboxModeratorFieldWorkers() {
+  const cu = currentSessionUser();
+  const users = getUsers().map(sanitizeUser);
+  const subs = getSubs();
+  const isMod = cu.role === 'moderator';
+  const workers = users
+    .filter((u) => u.role === 'field_worker' && (!isMod || u.assigned_moderator_id === cu.user_id))
+    .map((u) => {
+      const wSubs = subs.filter((s) => s.submitted_by_user_id === u.user_id);
+      return {
+        ...u,
+        total_submissions: wSubs.length,
+        pending_moderator_count: wSubs.filter((s) => s.status === 'ai_reviewed').length,
+        approved_count: wSubs.filter((s) => ['moderator_approved', 'accepted'].includes(s.status)).length,
+        rejected_count: wSubs.filter((s) => ['moderator_rejected', 'rejected'].includes(s.status)).length,
+      };
+    });
+  return { field_workers: workers };
+}
+
+export function sandboxModeratorQueue(status = 'ai_reviewed', workerId = '') {
+  const cu = currentSessionUser();
+  const users = getUsers();
+  let subs = getSubs().filter((s) => s.submitter_role === 'field_worker');
+  if (cu.role === 'moderator') {
+    subs = subs.filter((s) => {
+      const ownerUser = users.find((u) => u.user_id === s.submitted_by_user_id);
+      const assignedMod = s.assigned_moderator_id || ownerUser?.assigned_moderator_id || '';
+      return !assignedMod || assignedMod === cu.user_id;
+    });
+  }
+  if (workerId) {
+    subs = subs.filter((s) => s.submitted_by_user_id === workerId);
+  }
   if (!status || status === 'all') {
     return { queue: subs.filter((s) => ['ai_reviewed', 'moderator_approved', 'moderator_rejected', 'accepted'].includes(s.status)) };
   }
@@ -556,7 +627,20 @@ export function sandboxAdminUpdateUser(userId, payload) {
   const users = getUsers();
   const idx = users.findIndex((u) => u.user_id === userId);
   if (idx < 0) throw new Error('User not found');
-  users[idx] = { ...users[idx], ...payload };
+  const next = { ...users[idx], ...payload };
+  if ('assigned_moderator_id' in payload) {
+    if (!payload.assigned_moderator_id) {
+      next.assigned_moderator_id = null;
+      next.assigned_moderator_name = null;
+    } else {
+      const mod = users.find((u) => u.user_id === payload.assigned_moderator_id && u.role === 'moderator');
+      if (mod) {
+        next.assigned_moderator_id = mod.user_id;
+        next.assigned_moderator_name = mod.full_name;
+      }
+    }
+  }
+  users[idx] = next;
   writeJson(KEY_USERS, users);
   return { user: sanitizeUser(users[idx]) };
 }

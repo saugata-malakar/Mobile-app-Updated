@@ -15,7 +15,7 @@ import {
   View,
 } from 'react-native';
 import {useNavigation} from '@react-navigation/native';
-import type {AppRole, WorkerType} from '../types/app';
+import type {AppRole, ModeratorOption, WorkerType} from '../types/app';
 import {
   DEFAULT_EMULATOR_URL,
   DEFAULT_LAN_URL,
@@ -26,6 +26,7 @@ import {
   setApiBaseUrl,
 } from '../config/api';
 import {
+  fetchPublicModerators,
   getHomeParamsForRole,
   getHomeRouteForRole,
   getSavedLoginCredentials,
@@ -129,6 +130,9 @@ export default function PortalLoginScreen() {
   const [workerType, setWorkerType] = useState<WorkerType>('ASHA');
   const [district, setDistrict] = useState('');
   const [specialization, setSpecialization] = useState('');
+  const [moderators, setModerators] = useState<ModeratorOption[]>([]);
+  const [assignedModeratorId, setAssignedModeratorId] = useState('');
+  const [modPickerOpen, setModPickerOpen] = useState(false);
 
   // Server URL & Status
   const [serverUrl, setServerUrl] = useState(getApiBaseUrl());
@@ -143,6 +147,17 @@ export default function PortalLoginScreen() {
     message: string;
   } | null>(null);
 
+  const loadModerators = useCallback(async () => {
+    const list = await fetchPublicModerators();
+    setModerators(list);
+    setAssignedModeratorId(prev => {
+      if (prev && list.some(m => m.user_id === prev)) {
+        return prev;
+      }
+      return list[0]?.user_id || '';
+    });
+  }, []);
+
   const checkHealth = useCallback(async (urlToTest?: string) => {
     const ok = await pingServerHealth(urlToTest);
     setServerOnline(ok);
@@ -154,8 +169,15 @@ export default function PortalLoginScreen() {
       setServerUrl(resolved);
       setCustomUrlInput(resolved);
       checkHealth(resolved);
+      loadModerators();
     });
-  }, [checkHealth]);
+  }, [checkHealth, loadModerators]);
+
+  useEffect(() => {
+    if (mode === 'register') {
+      loadModerators();
+    }
+  }, [mode, selectedRole, loadModerators]);
 
   useEffect(() => {
     getSavedLoginCredentials(selectedRole).then(saved => {
@@ -220,6 +242,17 @@ export default function PortalLoginScreen() {
       Alert.alert('Password Required', 'Password must be at least 4 characters.');
       return;
     }
+    if (
+      selectedRole === 'field_worker' &&
+      moderators.length > 0 &&
+      !assignedModeratorId
+    ) {
+      Alert.alert(
+        'Moderator Required',
+        'Please select the Moderator under whom this ASHA / ICDS / CHO worker will report.',
+      );
+      return;
+    }
 
     setBusy(true);
     setPendingNotice(null);
@@ -237,11 +270,19 @@ export default function PortalLoginScreen() {
           selectedRole === 'field_worker'
             ? district.trim() || undefined
             : undefined,
+        assignedModeratorId:
+          selectedRole === 'field_worker'
+            ? assignedModeratorId || undefined
+            : undefined,
         specialization:
           selectedRole === 'doctor'
             ? specialization.trim() || undefined
             : undefined,
       });
+
+      if (selectedRole === 'moderator') {
+        loadModerators();
+      }
 
       if (result.pendingApproval || !result.session) {
         const msg =
@@ -278,7 +319,10 @@ export default function PortalLoginScreen() {
     selectedRole,
     workerType,
     district,
+    assignedModeratorId,
+    moderators.length,
     specialization,
+    loadModerators,
     navigation,
   ]);
 
@@ -578,6 +622,46 @@ export default function PortalLoginScreen() {
                       placeholderTextColor="rgba(148,163,184,0.75)"
                       style={styles.input}
                     />
+
+                    <View style={styles.modLabelRow}>
+                      <Text style={[styles.label, {marginTop: 10, marginBottom: 0}]}>
+                        Assign Under Moderator *
+                      </Text>
+                      <TouchableOpacity onPress={loadModerators}>
+                        <Text style={styles.modRefreshText}>↻ Refresh</Text>
+                      </TouchableOpacity>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.dropdownBtn}
+                      onPress={() => {
+                        loadModerators();
+                        setModPickerOpen(true);
+                      }}>
+                      <Text style={styles.dropdownBtnText} numberOfLines={1}>
+                        {(() => {
+                          const chosen = moderators.find(
+                            m => m.user_id === assignedModeratorId,
+                          );
+                          if (!chosen) {
+                            return moderators.length === 0
+                              ? 'No moderators registered yet'
+                              : 'Select Moderator ▼';
+                          }
+                          const pend =
+                            chosen.status === 'pending'
+                              ? ' [Pending Verify]'
+                              : '';
+                          return `${chosen.full_name} (${
+                            chosen.worker_id || chosen.user_id
+                          })${pend}`;
+                        })()}
+                      </Text>
+                      <Text style={styles.dropdownArrow}>▼</Text>
+                    </TouchableOpacity>
+                    <Text style={styles.modHelperText}>
+                      Your submissions go directly to this Moderator for review
+                      before Doctor validation.
+                    </Text>
                   </>
                 )}
 
@@ -736,6 +820,73 @@ export default function PortalLoginScreen() {
                 ]}
                 onPress={() => applyServerUrl(customUrlInput)}>
                 <Text style={styles.modalActionText}>Save & Test</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Moderator Selector Modal for ASHA / ICDS / CHO Registration */}
+      <Modal
+        visible={modPickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setModPickerOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, {maxHeight: '75%'}]}>
+            <View style={styles.modModalHeader}>
+              <Text style={styles.modalTitle}>Select Your Moderator</Text>
+              <TouchableOpacity onPress={loadModerators}>
+                <Text style={styles.modRefreshText}>↻ Refresh</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.modalSub}>
+              Choose the Moderator who supervises your field submissions.
+            </Text>
+            <ScrollView style={{maxHeight: 300}}>
+              {moderators.length === 0 ? (
+                <Text style={styles.modalSub}>
+                  No Moderators are registered yet. Register a Moderator first
+                  or ask Admin to add one.
+                </Text>
+              ) : (
+                moderators.map(mod => {
+                  const active = mod.user_id === assignedModeratorId;
+                  return (
+                    <TouchableOpacity
+                      key={mod.user_id}
+                      style={[
+                        styles.presetBtn,
+                        {marginBottom: 8},
+                        active && styles.modOptionActive,
+                      ]}
+                      onPress={() => {
+                        setAssignedModeratorId(mod.user_id);
+                        setModPickerOpen(false);
+                      }}>
+                      <View style={styles.modOptionTop}>
+                        <Text style={styles.presetLabel}>
+                          {active ? '✓ ' : ''}
+                          {mod.full_name}
+                        </Text>
+                        {mod.status === 'pending' ? (
+                          <Text style={styles.modPendingTag}>Pending Verify</Text>
+                        ) : null}
+                      </View>
+                      <Text style={styles.presetUrl}>
+                        ID: {mod.worker_id || mod.user_id}
+                        {mod.district ? ` · ${mod.district}` : ''}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+            </ScrollView>
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[styles.modalActionBtn, {backgroundColor: '#334155'}]}
+                onPress={() => setModPickerOpen(false)}>
+                <Text style={styles.modalActionText}>Close</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -998,5 +1149,66 @@ const styles = StyleSheet.create({
     color: '#EDE9FE',
     fontWeight: '800',
     fontSize: 12,
+  },
+  modLabelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  modRefreshText: {
+    color: '#93C5FD',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  dropdownBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: V4_COLORS.cardBorder,
+    backgroundColor: V4_COLORS.inputBg,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    gap: 8,
+  },
+  dropdownBtnText: {
+    flex: 1,
+    color: V4_COLORS.text,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  dropdownArrow: {
+    color: '#93C5FD',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  modHelperText: {
+    fontSize: 11,
+    color: V4_COLORS.mutedText,
+    marginTop: 4,
+    lineHeight: 15,
+  },
+  modModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  modOptionActive: {
+    borderColor: V4_COLORS.primary,
+    backgroundColor: 'rgba(37, 99, 235, 0.2)',
+  },
+  modOptionTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  modPendingTag: {
+    color: '#FDE68A',
+    fontSize: 10,
+    fontWeight: '800',
   },
 });

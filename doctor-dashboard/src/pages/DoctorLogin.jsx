@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   autoDetectBackend,
+  fetchPublicModerators,
   getApiBaseUrl,
   loginUser,
   persistUserSession,
@@ -117,6 +118,8 @@ export default function DoctorLogin() {
   const [workerType, setWorkerType] = useState('ASHA');
   const [district, setDistrict] = useState('Paschim Medinipur');
   const [specialization, setSpecialization] = useState('Diabetology & Vascular Wound Care');
+  const [moderators, setModerators] = useState([]);
+  const [assignedModeratorId, setAssignedModeratorId] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -125,16 +128,50 @@ export default function DoctorLogin() {
   const [showServerConfig, setShowServerConfig] = useState(false);
   const [serverInput, setServerInput] = useState(getApiBaseUrl() || 'http://localhost:8000');
 
+  const refreshModerators = async () => {
+    try {
+      const res = await fetchPublicModerators();
+      const list = Array.isArray(res?.moderators) ? res.moderators : [];
+      setModerators(list);
+      setAssignedModeratorId((prev) => {
+        if (prev && list.some((m) => m.user_id === prev)) return prev;
+        return list[0]?.user_id || '';
+      });
+    } catch {
+      // keep existing list
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
     autoDetectBackend().then((res) => {
       if (!cancelled) {
         setBackendStatus({ checked: true, connected: res.connected, url: res.url });
         if (res.url && !getApiBaseUrl()) setServerInput(res.url);
+        refreshModerators();
       }
     });
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (mode !== 'register') return undefined;
+    let cancelled = false;
+    fetchPublicModerators()
+      .then((res) => {
+        if (cancelled) return;
+        const list = Array.isArray(res?.moderators) ? res.moderators : [];
+        setModerators(list);
+        setAssignedModeratorId((prev) => {
+          if (prev && list.some((m) => m.user_id === prev)) return prev;
+          return list[0]?.user_id || '';
+        });
+      })
+      .catch(() => {
+        // keep existing list
+      });
+    return () => { cancelled = true; };
+  }, [mode, selectedRole.id]);
 
   const handleSaveServerUrl = async (urlVal) => {
     const clean = setApiBaseUrl(urlVal);
@@ -219,6 +256,10 @@ export default function DoctorLogin() {
       setErrorMsg('Please provide at least one of Email, Phone Number, or Username / Worker ID.');
       return;
     }
+    if (selectedRole.id === 'field_worker' && moderators.length > 0 && !assignedModeratorId) {
+      setErrorMsg('Please select a Moderator from the dropdown under whom this Field Worker will report.');
+      return;
+    }
     setLoading(true);
     try {
       const payload = {
@@ -231,9 +272,14 @@ export default function DoctorLogin() {
         role: selectedRole.id,
         worker_type: selectedRole.id === 'field_worker' ? workerType : undefined,
         district: selectedRole.id === 'field_worker' ? district.trim() : undefined,
+        assigned_moderator_id:
+          selectedRole.id === 'field_worker' ? assignedModeratorId || undefined : undefined,
         specialization: selectedRole.id === 'doctor' ? specialization.trim() : undefined,
       };
       const data = await registerUser(payload);
+      if (selectedRole.id === 'moderator') {
+        await refreshModerators();
+      }
       if (data?.pending_approval || data?.user?.status === 'pending' || !data?.token) {
         setPendingNotice({
           name: data?.name || fullName.trim(),
@@ -600,6 +646,41 @@ export default function DoctorLogin() {
                         placeholder="e.g. Paschim Medinipur"
                         className="w-full px-3.5 py-2.5 bg-[#0C152E] border border-[#253966] text-white rounded-lg placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500 text-xs"
                       />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+                          Assign Under Moderator *
+                        </label>
+                        <button
+                          type="button"
+                          onClick={refreshModerators}
+                          className="text-[11px] text-blue-400 hover:text-blue-300 font-semibold"
+                        >
+                          ↻ Refresh Moderators
+                        </button>
+                      </div>
+                      <select
+                        value={assignedModeratorId}
+                        onChange={(e) => setAssignedModeratorId(e.target.value)}
+                        required={moderators.length > 0}
+                        className="w-full px-3.5 py-2.5 bg-[#0C152E] border border-[#253966] text-white rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 text-xs"
+                      >
+                        {moderators.length === 0 ? (
+                          <option value="">No moderators registered yet</option>
+                        ) : (
+                          moderators.map((m) => (
+                            <option key={m.user_id} value={m.user_id}>
+                              {m.full_name} ({m.worker_id || m.user_id})
+                              {m.district ? ` · ${m.district}` : ''}
+                              {m.status === 'pending' ? ' [Pending Admin Verify]' : ''}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        Submitted patient records from this field worker will route to the selected Moderator for review before Doctor validation.
+                      </p>
                     </div>
                   </>
                 )}
