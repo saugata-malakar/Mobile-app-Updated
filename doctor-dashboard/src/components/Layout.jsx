@@ -1,11 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { clearAuth, getApiBaseUrl, getStoredUser, isSandboxMode } from '../services/api';
+import { subscribePwaState, triggerPwaInstall } from '../utils/pwaInstall';
 
 export default function Layout({ doctor, children }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
+  const [pwaState, setPwaState] = useState({ canPrompt: false, isInstalled: false });
+
+  useEffect(() => subscribePwaState(setPwaState), []);
 
   const storedUser = getStoredUser();
   const currentRole = (storedUser?.role || localStorage.getItem('user_role') || 'doctor').toLowerCase();
@@ -177,6 +181,22 @@ export default function Layout({ doctor, children }) {
           </div>
 
           <div className="flex items-center gap-3">
+            {!pwaState.isInstalled && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await triggerPwaInstall();
+                  if (res?.outcome === 'manual') {
+                    window.alert(
+                      'To install DiabetesCare AI on your phone (auto-updates on refresh):\n\n• Android Chrome: Tap ⋮ (top right) → "Install app" or "Add to Home screen"\n• iPhone Safari: Tap Share (↑) → "Add to Home Screen"'
+                    );
+                  }
+                }}
+                className="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-600/50 font-bold text-xs flex items-center gap-1 transition-colors"
+              >
+                <span>📲</span> {pwaState.canPrompt ? 'Install App' : 'Add to Phone'}
+              </button>
+            )}
             {currentRole === 'doctor' && (
               <Link
                 to="/doctor/collect"

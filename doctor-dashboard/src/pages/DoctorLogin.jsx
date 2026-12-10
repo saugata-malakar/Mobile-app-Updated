@@ -11,6 +11,7 @@ import {
   setApiBaseUrl,
 } from '../services/api';
 import { HUB_OPTIONS } from '../utils/workflowUtils';
+import { subscribePwaState, triggerPwaInstall } from '../utils/pwaInstall';
 
 const ROLES = [
   {
@@ -130,6 +131,19 @@ export default function DoctorLogin() {
   const [backendStatus, setBackendStatus] = useState({ checked: false, connected: false, url: getApiBaseUrl() });
   const [showServerConfig, setShowServerConfig] = useState(false);
   const [serverInput, setServerInput] = useState(getApiBaseUrl() || 'http://localhost:8000');
+  const [pwaState, setPwaState] = useState({ canPrompt: false, isInstalled: false });
+  const [showInstallHelp, setShowInstallHelp] = useState(false);
+
+  useEffect(() => subscribePwaState(setPwaState), []);
+
+  const handleInstallApp = async () => {
+    const res = await triggerPwaInstall();
+    if (res?.outcome === 'manual') {
+      setShowInstallHelp((v) => !v);
+    } else {
+      setShowInstallHelp(false);
+    }
+  };
 
   const refreshModerators = async () => {
     try {
@@ -367,14 +381,32 @@ export default function DoctorLogin() {
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => setShowServerConfig((v) => !v)}
-                className="px-2.5 py-1 rounded bg-[#162347] hover:bg-[#1E2F5E] border border-[#2A3F75] text-blue-300 text-[11px] font-bold"
-              >
-                {showServerConfig ? 'Hide Server Config' : 'Configure Backend URL'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {!pwaState.isInstalled && (
+                  <button
+                    type="button"
+                    onClick={handleInstallApp}
+                    className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow"
+                  >
+                    📲 {pwaState.canPrompt ? 'Install Mobile App' : 'Install App on Phone'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowServerConfig((v) => !v)}
+                  className="px-2.5 py-1 rounded bg-[#162347] hover:bg-[#1E2F5E] border border-[#2A3F75] text-blue-300 text-[11px] font-bold"
+                >
+                  {showServerConfig ? 'Hide Server Config' : 'Configure Backend URL'}
+                </button>
+              </div>
             </div>
+
+            {showInstallHelp && (
+              <div className="p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-700/50 text-emerald-200 text-[11px] leading-relaxed">
+                <strong>Install Once (Zero Future APK Sharing):</strong>{' '}
+                On Android Chrome, tap <strong>⋮ (top right)</strong> → <strong>Install app</strong> (or <strong>Add to Home screen</strong>). On iPhone Safari, tap <strong>Share (↑)</strong> → <strong>Add to Home Screen</strong>. Future updates load automatically on refresh.
+              </div>
+            )}
 
             {showServerConfig && (
               <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#1D2B52]">
