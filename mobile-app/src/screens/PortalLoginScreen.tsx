@@ -24,6 +24,7 @@ import {
   initApiBaseUrl,
   resetApiBaseUrl,
   setApiBaseUrl,
+  setMobileSandboxMode,
 } from '../config/api';
 import {
   fetchPublicModerators,
@@ -339,8 +340,10 @@ export default function PortalLoginScreen() {
     const ok = await checkHealth(updated);
     setSettingsOpen(false);
     Alert.alert(
-      'Server URL Updated',
-      `${updated}\nStatus: ${ok ? 'Connected ✓' : 'Unreachable (check backend)'}`,
+      ok ? 'Connected to Server ✓' : 'On-Device Offline Mode Active',
+      ok
+        ? `Connected live to:\n${updated}`
+        : `${updated} is not reachable right now.\n\nOn-Device Offline Mode is enabled automatically — Register, Sign In & screening work cleanly on your phone without a backend.`,
     );
   };
 
@@ -389,7 +392,7 @@ export default function PortalLoginScreen() {
               {serverOnline === true
                 ? `Connected: ${serverUrl}`
                 : serverOnline === false
-                ? `Offline / Unreachable: ${serverUrl}`
+                ? 'Offline Device Mode (Local Storage Active)'
                 : `Checking: ${serverUrl}`}
             </Text>
             <Text style={styles.settingsLink}>Configure</Text>
@@ -794,15 +797,33 @@ export default function PortalLoginScreen() {
         onRequestClose={() => setSettingsOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Backend Server URL</Text>
+            <Text style={styles.modalTitle}>Backend Server / Mode</Text>
             <Text style={styles.modalSub}>
-              Choose a preset or enter your PC's FastAPI URL (port 8000).
+              Use Offline Device Mode when away from your laptop, or enter a live FastAPI URL (LAN IP or public HTTPS server).
             </Text>
 
             <View style={styles.presetList}>
+              <TouchableOpacity
+                style={[styles.presetBtn, {borderColor: '#F59E0B', backgroundColor: 'rgba(245, 158, 11, 0.14)'}]}
+                onPress={() => {
+                  setMobileSandboxMode(true);
+                  setServerOnline(false);
+                  setSettingsOpen(false);
+                  Alert.alert(
+                    'Offline Device Mode Active ✓',
+                    'Register, Sign In, Screening Segments, Edits, Moderator QA & Admin Verification all work directly on this device.',
+                  );
+                }}>
+                <Text style={[styles.presetLabel, {color: '#FDE68A'}]}>
+                  📱 Offline Device Mode (No Server Needed)
+                </Text>
+                <Text style={styles.presetUrl}>
+                  Works anywhere on 4G/Wi-Fi with on-device storage
+                </Text>
+              </TouchableOpacity>
               {[
-                {label: 'Android Emulator', url: DEFAULT_EMULATOR_URL},
                 {label: 'PC LAN Wi-Fi', url: DEFAULT_LAN_URL},
+                {label: 'Android Emulator', url: DEFAULT_EMULATOR_URL},
                 {label: 'Localhost (adb reverse)', url: DEFAULT_LOCALHOST_URL},
               ].map(p => (
                 <TouchableOpacity

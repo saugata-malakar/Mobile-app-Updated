@@ -37,6 +37,56 @@ const initialDefaultUrl =
     : DEFAULT_LAN_URL;
 
 let customApiBaseUrl: string | null = null;
+let mobileSandboxActive = false;
+
+export function isMobileSandboxMode(): boolean {
+  return mobileSandboxActive;
+}
+
+export function setMobileSandboxMode(flag: boolean): void {
+  mobileSandboxActive = flag;
+}
+
+export async function fetchWithTimeout(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs: number = 4000,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    try {
+      controller.abort();
+    } catch {
+      // ignore
+    }
+  }, timeoutMs);
+  try {
+    const res = await fetch(url, {...options, signal: controller.signal});
+    clearTimeout(timer);
+    return res;
+  } catch (err) {
+    clearTimeout(timer);
+    throw err;
+  }
+}
+
+export function isNetworkUnreachableError(err: any): boolean {
+  if (!err) {
+    return false;
+  }
+  const msg = String(err?.message || err || '').toLowerCase();
+  const name = String(err?.name || '').toLowerCase();
+  return (
+    name === 'aborterror' ||
+    msg.includes('network request failed') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('aborted') ||
+    msg.includes('timed out') ||
+    msg.includes('timeout') ||
+    msg.includes('connection refused') ||
+    msg.includes('network error')
+  );
+}
 
 export function normalizeBaseUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '');
@@ -71,6 +121,7 @@ export async function initApiBaseUrl(): Promise<string> {
 export async function setApiBaseUrl(url: string): Promise<string> {
   const normalized = normalizeBaseUrl(url);
   customApiBaseUrl = normalized;
+  mobileSandboxActive = false;
   try {
     await RNFS.writeFile(SERVER_URL_FILE, normalized, 'utf8');
   } catch {
@@ -81,6 +132,7 @@ export async function setApiBaseUrl(url: string): Promise<string> {
 
 export async function resetApiBaseUrl(): Promise<string> {
   customApiBaseUrl = null;
+  mobileSandboxActive = false;
   try {
     const exists = await RNFS.exists(SERVER_URL_FILE);
     if (exists) {

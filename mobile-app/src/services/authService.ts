@@ -1,5 +1,12 @@
 import RNFS from 'react-native-fs';
-import {getApiBaseUrl} from '../config/api';
+import {
+  fetchWithTimeout,
+  getApiBaseUrl,
+  isMobileSandboxMode,
+  isNetworkUnreachableError,
+  setMobileSandboxMode,
+} from '../config/api';
+import * as sandbox from './mobileSandbox';
 import type {
   AppRole,
   AuthSession,
@@ -212,15 +219,24 @@ export interface RegisterV4Params {
 }
 
 export async function fetchPublicModerators(): Promise<ModeratorOption[]> {
+  if (isMobileSandboxMode()) {
+    return sandbox.sandboxListModerators();
+  }
   try {
-    const res = await fetch(`${getApiBaseUrl()}/api/v1/auth/moderators`);
+    const res = await fetchWithTimeout(
+      `${getApiBaseUrl()}/api/v1/auth/moderators`,
+      {},
+      2500,
+    );
     if (!res.ok) {
-      return [];
+      return sandbox.sandboxListModerators();
     }
     const data = await res.json();
+    setMobileSandboxMode(false);
     return Array.isArray(data?.moderators) ? data.moderators : [];
   } catch {
-    return [];
+    setMobileSandboxMode(true);
+    return sandbox.sandboxListModerators();
   }
 }
 
@@ -239,19 +255,46 @@ export async function loginWithIdentifier(
     body.role = roleHint;
   }
 
-  const res = await fetch(`${baseUrl}/api/v1/auth/login`, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(body),
-  });
+  let payload: any = null;
+  let token: string | undefined;
+  if (isMobileSandboxMode()) {
+    const offline = await sandbox.sandboxLogin(trimmed, password);
+    payload = offline;
+    token = offline.token;
+  } else {
+    try {
+      const res = await fetchWithTimeout(
+        `${baseUrl}/api/v1/auth/login`,
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(body),
+        },
+        3000,
+      );
 
-  if (!res.ok) {
-    throw new Error(await parseErrorMessage(res));
+      if (!res.ok) {
+        if (res.status === 404 || res.status === 405 || res.status >= 502) {
+          throw new Error('Network request failed');
+        }
+        throw new Error(await parseErrorMessage(res));
+      }
+
+      const json = await res.json();
+      payload = json?.data ?? json;
+      token = payload?.token || payload?.access_token;
+      setMobileSandboxMode(false);
+    } catch (err) {
+      if (!isNetworkUnreachableError(err)) {
+        throw err;
+      }
+      setMobileSandboxMode(true);
+      const offline = await sandbox.sandboxLogin(trimmed, password);
+      payload = offline;
+      token = offline.token;
+    }
   }
 
-  const json = await res.json();
-  const payload = json?.data ?? json;
-  const token = payload?.token || payload?.access_token;
   if (!token) {
     throw new Error('Server did not return an access token.');
   }
@@ -300,18 +343,70 @@ export async function registerUserV4(
     payload.specialization = params.specialization.trim();
   }
 
-  const regRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(payload),
-  });
+  let regJson: any;
+  let regData: any;
+  if (isMobileSandboxMode()) {
+    const offline = await sandbox.sandboxRegister({
+      full_name: params.fullName.trim(),
+      email: params.email,
+      phone: params.phone,
+      username: params.username,
+      worker_id: params.workerId,
+      password: params.password,
+      role: params.role,
+      worker_type: params.workerType,
+      district: params.district,
+      hub_name: params.hubName,
+      specialization: params.specialization,
+      assigned_moderator_id: params.assignedModeratorId,
+    });
+    regJson = offline;
+    regData = offline;
+  } else {
+    try {
+      const regRes = await fetchWithTimeout(
+        `${baseUrl}/api/v1/auth/register`,
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload),
+        },
+        3000,
+      );
 
-  if (!regRes.ok) {
-    throw new Error(await parseErrorMessage(regRes));
+      if (!regRes.ok) {
+        if (regRes.status === 404 || regRes.status === 405 || regRes.status >= 502) {
+          throw new Error('Network request failed');
+        }
+        throw new Error(await parseErrorMessage(regRes));
+      }
+
+      regJson = await regRes.json();
+      regData = regJson?.data ?? regJson;
+      setMobileSandboxMode(false);
+    } catch (err) {
+      if (!isNetworkUnreachableError(err)) {
+        throw err;
+      }
+      setMobileSandboxMode(true);
+      const offline = await sandbox.sandboxRegister({
+        full_name: params.fullName.trim(),
+        email: params.email,
+        phone: params.phone,
+        username: params.username,
+        worker_id: params.workerId,
+        password: params.password,
+        role: params.role,
+        worker_type: params.workerType,
+        district: params.district,
+        hub_name: params.hubName,
+        specialization: params.specialization,
+        assigned_moderator_id: params.assignedModeratorId,
+      });
+      regJson = offline;
+      regData = offline;
+    }
   }
-
-  const regJson = await regRes.json();
-  const regData = regJson?.data ?? regJson;
   const user = mapApiUser(regData?.user || regData);
   const directToken = regData?.token || regData?.access_token;
   const isPending =
@@ -358,19 +453,31 @@ export async function fetchCurrentProfile(): Promise<UserProfile | null> {
   if (!token) {
     return null;
   }
+  if (token.startsWith('offline_jwt_')) {
+    setMobileSandboxMode(true);
+    const offlineRaw = await sandbox.sandboxGetUserByToken(token);
+    return offlineRaw ? mapApiUser(offlineRaw) : null;
+  }
   try {
-    const res = await fetch(`${getApiBaseUrl()}/api/v1/auth/me`, {
-      headers: {Authorization: `Bearer ${token}`},
-    });
+    const res = await fetchWithTimeout(
+      `${getApiBaseUrl()}/api/v1/auth/me`,
+      {
+        headers: {Authorization: `Bearer ${token}`},
+      },
+      3500,
+    );
     if (!res.ok) {
       return null;
     }
     const raw = await res.json();
     const user = mapApiUser(raw?.data ?? raw);
     await saveAuthSession({token, user});
+    setMobileSandboxMode(false);
     return user;
   } catch {
-    return null;
+    setMobileSandboxMode(true);
+    const offlineRaw = await sandbox.sandboxGetUserByToken(token);
+    return offlineRaw ? mapApiUser(offlineRaw) : null;
   }
 }
 
