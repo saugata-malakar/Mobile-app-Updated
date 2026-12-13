@@ -1,0 +1,45 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: diabetescare-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: diabetescare
+      POSTGRES_USER: diabetescare
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-diabetescare_change_me}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U diabetescare -d diabetescare"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: diabetescare-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://diabetescare:${POSTGRES_PASSWORD:-diabetescare_change_me}@postgres:5432/diabetescare
+      POSTGRES_POOL_MIN: 2
+      POSTGRES_POOL_MAX: 20
+      SECRET_KEY: ${SECRET_KEY:-replace-with-32-byte-random-hex}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      CORS_ORIGINS: "*"
+      PORT: 8000
+    volumes:
+      - stored_photos_data:/app/stored_photos
+    ports:
+      - "8000:8000"
+
+volumes:
+  pg_data:
+  stored_photos_data:

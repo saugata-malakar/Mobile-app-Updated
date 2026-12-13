@@ -1,0 +1,21 @@
+# Lightweight Cloud Production API Dependencies (FastAPI + OpenCV + PostgreSQL + Gunicorn)
+# Excludes multi-GB PyTorch CUDA wheels so cloud builds succeed quickly within 512MB–2GB RAM tiers.
+# For full PyTorch training/inference on GPU/VPS hosts, use requirements.txt.
+
+fastapi>=0.109.0
+uvicorn[standard]>=0.27.0
+gunicorn>=21.2.0
+pydantic>=2.5.0
+pydantic-settings>=2.1.0
+python-multipart>=0.0.6
+
+# PostgreSQL & ORM
+sqlalchemy>=2.0.0
+psycopg2-binary>=2.9.9
+alembic>=1.13.0
+
+# Computer vision (headless for server containers)
+opencv-python-headless>=4.8.0
+Pillow>=10.0.0
+numpy>=1.24.0
+httpx>=0.26.0

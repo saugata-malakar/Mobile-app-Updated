@@ -603,3 +603,61 @@ export async function updateAdminRates(rates) {
     () => sandboxUpdateRates(rates)
   );
 }
+
+export async function fetchBackendHealth() {
+  const target = (API_BASE_URL || '').replace(/\/+$/, '');
+  try {
+    const res = await axios.get(`${target}/health`, { timeout: 4000 });
+    if (res?.status === 200 && res?.data && typeof res.data === 'object' && 'status' in res.data) {
+      return { online: true, url: target || window.location.origin, ...res.data };
+    }
+  } catch {
+    // ignore
+  }
+  return { online: false, url: target || 'Browser Sandbox (Local Only)', database: { backend: 'localStorage', connected: false } };
+}
+
+export async function fetchAdminExport(format = 'json') {
+  const fmt = String(format || 'json').toLowerCase();
+  if (fmt === 'csv') {
+    try {
+      const res = await api.get('/api/v1/admin/export', { params: { format: 'csv' }, responseType: 'text' });
+      if (typeof res?.data === 'string' && !res.data.toLowerCase().includes('<!doctype html')) {
+        return res.data;
+      }
+    } catch (err) {
+      if (!shouldUseSandboxFallback(err)) throw err;
+    }
+    const { submissions } = sandboxAdminSubmissions({});
+    const header = 'submission_id,patient_id,patient_name,segment,district,status,submitted_by_name,diagnosis,created_at\n';
+    const rows = (submissions || []).map((s) =>
+      [s.submission_id, s.patient_id, s.patient_name, s.segment, s.district, s.status, s.submitted_by_name, s.diagnosis, s.created_at]
+        .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
+        .join(',')
+    );
+    return header + rows.join('\n');
+  }
+
+  return withFallback(
+    () => api.get('/api/v1/admin/export', { params: { format: 'json' } }),
+    async () => {
+      const { users } = sandboxAdminUsers({});
+      const { submissions } = sandboxAdminSubmissions({});
+      const { payments } = sandboxAdminPayments({});
+      const { rates } = sandboxGetRates();
+      return {
+        exported_at: new Date().toISOString(),
+        database_backend: 'browser_sandbox_localstorage',
+        summary: {
+          users_count: (users || []).length,
+          submissions_count: (submissions || []).length,
+          payments_count: (payments || []).length,
+        },
+        users,
+        submissions,
+        payments,
+        rates,
+      };
+    }
+  );
+}

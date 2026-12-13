@@ -11,24 +11,48 @@ Supports:
 """
 
 import base64
+import csv
 import hashlib
 import hmac
+import io
 import json
 import os
 import secrets
 import sqlite3
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 import cv2
 import numpy as np
 from fastapi import APIRouter, Body, Header, HTTPException, Query, Request, status
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from cv.preprocessing.calibrant_detection import detect_calibrant_sticker
 from cv.preprocessing.quality import assess_image_quality
 from cv.segmentation.wound_segmentation import segment_and_measure_wound
+
+try:
+    from ..database.engine import (
+        connect_target,
+        get_table_columns,
+        is_postgres_target,
+    )
+except ImportError:  # pragma: no cover
+    from backend.database.engine import (
+        connect_target,
+        get_table_columns,
+        is_postgres_target,
+    )
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _utc_now_iso() -> str:
+    return _utc_now().isoformat()
 
 SECRET_KEY = os.getenv("SECRET_KEY", "diabetescare-dev-secret-change-in-prod")
 
@@ -293,12 +317,10 @@ def create_workflow_router(
         dbs = get_target_databases()
         return dbs[0]
 
-    def _connect(db_path: str) -> sqlite3.Connection:
-        conn = sqlite3.connect(db_path, check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        return conn
+    def _connect(db_path: str) -> Any:
+        return connect_target(db_path)
 
-    def _execute_all(fn: Callable[[sqlite3.Connection], Any]) -> Any:
+    def _execute_all(fn: Callable[[Any], Any]) -> Any:
         result = None
         for idx, db_path in enumerate(get_target_databases()):
             conn = _connect(db_path)
@@ -307,9 +329,58 @@ def create_workflow_router(
                 conn.commit()
                 if idx == 0:
                     result = res
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                raise
             finally:
                 conn.close()
         return result
+
+    def _save_media_blob(
+        filename: str,
+        submission_id: str,
+        content_type: str,
+        data_bytes: bytes,
+    ) -> None:
+        if not filename or not data_bytes:
+            return
+        now_iso = _utc_now_iso()
+        media_id = f"MED_{uuid.uuid4().hex[:10].upper()}"
+
+        def _store(conn: Any):
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO workflow_media (
+                    media_id, filename, submission_id, content_type, data_bytes, size_bytes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (media_id, filename, submission_id, content_type, data_bytes, len(data_bytes), now_iso),
+            )
+
+        _execute_all(_store)
+
+    def get_media_blob(filename: str) -> Optional[Dict[str, Any]]:
+        if not filename:
+            return None
+        conn = _connect(_primary_db())
+        try:
+            row = conn.execute(
+                "SELECT filename, content_type, data_bytes, size_bytes FROM workflow_media WHERE filename = ? LIMIT 1",
+                (filename,),
+            ).fetchone()
+            if not row or row["data_bytes"] is None:
+                return None
+            return {
+                "filename": row["filename"],
+                "content_type": row["content_type"] or "application/octet-stream",
+                "data_bytes": bytes(row["data_bytes"]),
+                "size_bytes": int(row["size_bytes"] or 0),
+            }
+        finally:
+            conn.close()
 
     def ensure_workflow_tables() -> None:
         def _init_conn(conn: sqlite3.Connection):
@@ -429,14 +500,25 @@ def create_workflow_router(
                     amount REAL
                 )
             """)
+            c.execute("""
+                CREATE TABLE IF NOT EXISTS workflow_media (
+                    media_id TEXT PRIMARY KEY,
+                    filename TEXT UNIQUE,
+                    submission_id TEXT,
+                    content_type TEXT,
+                    data_bytes BLOB,
+                    size_bytes INTEGER,
+                    created_at TEXT
+                )
+            """)
 
-            # Safe migrations for pre-existing DBs
-            user_cols = {r[1] for r in c.execute("PRAGMA table_info(app_users)").fetchall()}
+            # Safe migrations for pre-existing DBs (PostgreSQL & SQLite)
+            user_cols = get_table_columns(conn, "app_users")
             for col in ("assigned_moderator_id", "assigned_moderator_name", "hub_name"):
                 if col not in user_cols:
                     c.execute(f"ALTER TABLE app_users ADD COLUMN {col} TEXT")
 
-            sub_cols = {r[1] for r in c.execute("PRAGMA table_info(workflow_submissions)").fetchall()}
+            sub_cols = get_table_columns(conn, "workflow_submissions")
             for col, col_def in (
                 ("assigned_moderator_id", "TEXT"),
                 ("assigned_moderator_name", "TEXT"),
@@ -459,9 +541,10 @@ def create_workflow_router(
                     (r_key, r_amt),
                 )
 
+            seed_demo = os.getenv("SEED_DEMO_DATA", "true").strip().lower() not in ("0", "false", "no")
             # Seed demo users if empty
             c.execute("SELECT COUNT(*) FROM app_users")
-            if c.fetchone()[0] == 0:
+            if seed_demo and c.fetchone()[0] == 0:
                 now_iso = datetime.utcnow().isoformat()
                 demo_users = [
                     (
@@ -517,32 +600,52 @@ def create_workflow_router(
                     demo_users,
                 )
 
-            # Ensure demo patient exists & demo field workers link to MOD_MMCH_01 on existing DBs
-            c.execute(
-                """
-                UPDATE app_users
-                SET assigned_moderator_id = 'MOD_MMCH_01',
-                    assigned_moderator_name = 'Priya Banerjee'
-                WHERE user_id IN ('ASHA_WB_0042', 'ICDS_WB_0010', 'CHO_WB_0015')
-                  AND (assigned_moderator_id IS NULL OR assigned_moderator_id = '')
-                """
-            )
-            c.execute("SELECT COUNT(*) FROM app_users WHERE user_id = 'PAT_KGP_01'")
-            if c.fetchone()[0] == 0:
+            if not seed_demo:
+                # Strict production mode: ensure at least one Admin account exists so Admin Control is never locked out
+                c.execute("SELECT COUNT(*) FROM app_users WHERE role = 'admin'")
+                if c.fetchone()[0] == 0:
+                    admin_pw = os.getenv("ADMIN_PASSWORD", "admin123")
+                    c.execute(
+                        """
+                        INSERT OR IGNORE INTO app_users (
+                            user_id, email, phone, username, worker_id, password_hash,
+                            full_name, role, worker_type, district, specialization, status, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            "ADMIN_MMCH_01", "admin@hospital.in", "9831000005", "admin",
+                            "ADMIN_MMCH_01", _hash_password(admin_pw),
+                            "Hospital System Admin", "admin", None, "Kharagpur",
+                            None, "active", _utc_now_iso(),
+                        ),
+                    )
+            else:
+                # Ensure demo patient exists & demo field workers link to MOD_MMCH_01 on existing DBs
                 c.execute(
                     """
-                    INSERT OR IGNORE INTO app_users (
-                        user_id, email, phone, username, worker_id, password_hash,
-                        full_name, role, worker_type, district, specialization, status, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        "PAT_KGP_01", "patient@demo.in", "9831000007", "patient",
-                        "PAT_KGP_01", _hash_password("patient123"),
-                        "Ramesh Chandra Sen", "patient", None, "Paschim Medinipur",
-                        None, "active", datetime.utcnow().isoformat(),
-                    ),
+                    UPDATE app_users
+                    SET assigned_moderator_id = 'MOD_MMCH_01',
+                        assigned_moderator_name = 'Priya Banerjee'
+                    WHERE user_id IN ('ASHA_WB_0042', 'ICDS_WB_0010', 'CHO_WB_0015')
+                      AND (assigned_moderator_id IS NULL OR assigned_moderator_id = '')
+                    """
                 )
+                c.execute("SELECT COUNT(*) FROM app_users WHERE user_id = 'PAT_KGP_01'")
+                if c.fetchone()[0] == 0:
+                    c.execute(
+                        """
+                        INSERT OR IGNORE INTO app_users (
+                            user_id, email, phone, username, worker_id, password_hash,
+                            full_name, role, worker_type, district, specialization, status, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            "PAT_KGP_01", "patient@demo.in", "9831000007", "patient",
+                            "PAT_KGP_01", _hash_password("patient123"),
+                            "Ramesh Chandra Sen", "patient", None, "Paschim Medinipur",
+                            None, "active", _utc_now_iso(),
+                        ),
+                    )
 
         _execute_all(_init_conn)
 
@@ -1286,11 +1389,14 @@ def create_workflow_router(
         if img is None:
             raise HTTPException(status_code=400, detail="Could not decode image file")
 
-        # Save original image to STORED_PHOTOS_DIR
-        ts = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        # Save original image to STORED_PHOTOS_DIR and durable DB media storage
+        ts = _utc_now().strftime("%Y%m%d_%H%M%S")
         orig_name = f"wf_{submission_id}_p{photo_number}_{ts}.jpg"
         orig_path = os.path.join(stored_photos_dir, orig_name)
         cv2.imwrite(orig_path, img)
+        ok_enc, enc_buf = cv2.imencode(".jpg", img)
+        orig_bytes = enc_buf.tobytes() if ok_enc else raw_bytes
+        _save_media_blob(orig_name, submission_id, "image/jpeg", orig_bytes)
         file_url = f"/stored_photos/{orig_name}"
 
         # Run CV pipeline (quality + coin calibrant + segmentation)
@@ -1328,6 +1434,7 @@ def create_workflow_router(
                 anno_name = f"wf_{submission_id}_p{photo_number}_{ts}_annotated.jpg"
                 with open(os.path.join(stored_photos_dir, anno_name), "wb") as f:
                     f.write(anno_bytes)
+                _save_media_blob(anno_name, submission_id, "image/jpeg", anno_bytes)
                 annotated_url = f"/stored_photos/{anno_name}"
             except Exception:
                 pass
@@ -1337,7 +1444,6 @@ def create_workflow_router(
         try:
             ml_model = get_ml_wound_model()
             if ml_model is not None:
-                import io
                 from PIL import Image
                 pil_img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
                 pred = ml_model.predict_single(pil_img)
@@ -1437,14 +1543,15 @@ def create_workflow_router(
             raise HTTPException(status_code=400, detail="Uploaded report is empty")
 
         safe_name = "".join(c for c in file_name if c.isalnum() or c in (".", "_", "-")) or "report.bin"
-        ts = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        ts = _utc_now().strftime("%Y%m%d_%H%M%S")
         disk_name = f"reports_{submission_id}_{ts}_{safe_name}"
         with open(os.path.join(stored_photos_dir, disk_name), "wb") as out:
             out.write(raw_bytes)
+        _save_media_blob(disk_name, submission_id, file_type or "application/octet-stream", raw_bytes)
 
         report_id = f"RPT_{uuid.uuid4().hex[:10].upper()}"
         file_url = f"/stored_photos/{disk_name}"
-        now_iso = datetime.utcnow().isoformat()
+        now_iso = _utc_now_iso()
 
         def _insert(conn: sqlite3.Connection):
             conn.execute(
@@ -2503,5 +2610,117 @@ def create_workflow_router(
         updated = _execute_all(_update)
         return {"rates": updated}
 
+    @router.get("/api/v1/admin/export")
+    def admin_export_all(
+        format: str = Query(default="json"),
+        authorization: Optional[str] = Header(default=None),
+    ):
+        """Export complete Postgres/SQLite dataset (users, patient submissions, photos, reports, payments) for Admin."""
+        _require_user(authorization, allowed_roles={"admin"})
+        primary = _primary_db()
+        conn = _connect(primary)
+        try:
+            users = [
+                _serialize_user(r)
+                for r in conn.execute("SELECT * FROM app_users ORDER BY created_at DESC").fetchall()
+            ]
+            sub_rows = [
+                dict(r)
+                for r in conn.execute("SELECT * FROM workflow_submissions ORDER BY created_at DESC").fetchall()
+            ]
+            photo_rows = [
+                dict(r)
+                for r in conn.execute("SELECT * FROM workflow_photos ORDER BY photo_number ASC").fetchall()
+            ]
+            report_rows = [
+                dict(r)
+                for r in conn.execute("SELECT * FROM workflow_reports ORDER BY created_at ASC").fetchall()
+            ]
+            payment_rows = [
+                dict(r)
+                for r in conn.execute("SELECT * FROM workflow_payments ORDER BY created_at DESC").fetchall()
+            ]
+            rates = _get_rates(conn)
+            media_cnt_row = conn.execute("SELECT COUNT(*) FROM workflow_media").fetchone()
+            media_count = int(media_cnt_row[0]) if media_cnt_row else 0
+        finally:
+            conn.close()
+
+        photos_by_sub: Dict[str, List[dict]] = {}
+        for p in photo_rows:
+            photos_by_sub.setdefault(p["submission_id"], []).append(p)
+        reports_by_sub: Dict[str, List[dict]] = {}
+        for rep in report_rows:
+            reports_by_sub.setdefault(rep["submission_id"], []).append(rep)
+        payments_by_sub: Dict[str, List[dict]] = {}
+        for pay in payment_rows:
+            if pay.get("submission_id"):
+                payments_by_sub.setdefault(pay["submission_id"], []).append(pay)
+
+        submissions: List[dict] = []
+        for s in sub_rows:
+            sid = s["submission_id"]
+            try:
+                s["comorbidities"] = json.loads(s["comorbidities_json"]) if s.get("comorbidities_json") else []
+            except Exception:
+                s["comorbidities"] = []
+            s["is_followup"] = bool(s.get("is_followup"))
+            s["ai_quality_passed"] = None if s.get("ai_quality_passed") is None else bool(s.get("ai_quality_passed"))
+            s["photos"] = photos_by_sub.get(sid, [])
+            s["photo_count"] = len(s["photos"])
+            s["reports"] = reports_by_sub.get(sid, [])
+            s["payments"] = payments_by_sub.get(sid, [])
+            submissions.append(s)
+
+        if format.strip().lower() == "csv":
+            buf = io.StringIO()
+            writer = csv.writer(buf)
+            writer.writerow([
+                "submission_id", "patient_id", "patient_name", "patient_age", "patient_weight_kg",
+                "bp_systolic", "bp_diastolic", "blood_sugar", "segment", "comorbidities",
+                "district", "status", "submitter_role", "submitted_by_name", "assigned_moderator_name",
+                "photo_count", "photo_urls", "ai_quality_passed", "ai_quality_score", "ai_wagner_grade",
+                "ai_area_cm2", "diagnosis", "severity", "treatment_needed", "medication",
+                "doctor_name", "created_at", "updated_at",
+            ])
+            for s in submissions:
+                writer.writerow([
+                    s.get("submission_id"), s.get("patient_id"), s.get("patient_name"),
+                    s.get("patient_age"), s.get("patient_weight_kg"),
+                    s.get("bp_systolic"), s.get("bp_diastolic"), s.get("blood_sugar"),
+                    s.get("segment"), "; ".join(s.get("comorbidities") or []),
+                    s.get("district"), s.get("status"), s.get("submitter_role"),
+                    s.get("submitted_by_name"), s.get("assigned_moderator_name"),
+                    s.get("photo_count"),
+                    " | ".join(p.get("file_url") or "" for p in s.get("photos") or []),
+                    s.get("ai_quality_passed"), s.get("ai_quality_score"), s.get("ai_wagner_grade"),
+                    s.get("ai_area_cm2"), s.get("diagnosis"), s.get("severity"),
+                    s.get("treatment_needed"), s.get("medication"),
+                    s.get("doctor_name"), s.get("created_at"), s.get("updated_at"),
+                ])
+            return Response(
+                content=buf.getvalue(),
+                media_type="text/csv; charset=utf-8",
+                headers={"Content-Disposition": 'attachment; filename="diabetescare_clinical_export.csv"'},
+            )
+
+        return {
+            "exported_at": _utc_now_iso(),
+            "database_backend": "postgresql" if is_postgres_target(primary) else "sqlite",
+            "summary": {
+                "users_count": len(users),
+                "submissions_count": len(submissions),
+                "photos_count": len(photo_rows),
+                "reports_count": len(report_rows),
+                "media_blobs_count": media_count,
+                "payments_count": len(payment_rows),
+            },
+            "users": users,
+            "submissions": submissions,
+            "payments": payment_rows,
+            "rates": rates,
+        }
+
     router.ensure_workflow_tables = ensure_workflow_tables  # type: ignore[attr-defined]
+    router.get_media_blob = get_media_blob  # type: ignore[attr-defined]
     return router

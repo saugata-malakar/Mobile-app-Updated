@@ -30,7 +30,7 @@ import numpy as np
 from fastapi import FastAPI, File, UploadFile, Query, HTTPException, status, Body
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from cv.preprocessing.quality import assess_image_quality
@@ -62,8 +62,23 @@ async def add_private_network_header(request, call_next):
     response.headers["Access-Control-Allow-Private-Network"] = "true"
     return response
 
-# ── Local Persistent Database & Disk Storage ─────────────────────────────────
+# ── Persistent Database (PostgreSQL in Production / SQLite Fallback) & Storage ──
 import sqlite3
+
+try:
+    from ..database.engine import (
+        check_database_health,
+        connect_target,
+        get_configured_database_url,
+        is_postgres_target,
+    )
+except ImportError:  # pragma: no cover
+    from backend.database.engine import (
+        check_database_health,
+        connect_target,
+        get_configured_database_url,
+        is_postgres_target,
+    )
 
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -73,10 +88,11 @@ _parent_photos = os.path.join(os.path.dirname(ROOT_DIR), "stored_photos")
 STORED_PHOTOS_DIR = _local_photos if os.path.exists(_local_photos) or os.path.basename(ROOT_DIR) == "Mobile-app-Updated" else _parent_photos
 os.makedirs(STORED_PHOTOS_DIR, exist_ok=True)
 
-# Mount stored photos for direct browser / doctor viewing
-app.mount("/stored_photos", StaticFiles(directory=STORED_PHOTOS_DIR), name="stored_photos")
 
 def _get_target_databases():
+    db_url = get_configured_database_url()
+    if is_postgres_target(db_url):
+        return [db_url]
     dbs = []
     candidates = [
         os.path.join(ROOT_DIR, "diabetescare.db"),
@@ -90,6 +106,73 @@ def _get_target_databases():
     if not dbs:
         dbs.append(os.path.join(ROOT_DIR, "diabetescare.db"))
     return dbs
+
+
+def ensure_core_tables():
+    """Ensure legacy/core clinical tables exist in PostgreSQL or SQLite."""
+    for db_target in _get_target_databases():
+        conn = None
+        try:
+            conn = connect_target(db_target)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS patients (
+                    patient_id TEXT PRIMARY KEY,
+                    pseudonym TEXT,
+                    age_band TEXT,
+                    gender TEXT,
+                    district TEXT,
+                    hba1c REAL,
+                    diabetes_duration_years INTEGER,
+                    systolic_bp INTEGER,
+                    diastolic_bp INTEGER,
+                    created_at TEXT,
+                    updated_at TEXT,
+                    is_deleted INTEGER DEFAULT 0
+                )
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS wound_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    patient_id TEXT,
+                    session_date TEXT,
+                    severity_grade INTEGER,
+                    tissue_colour TEXT,
+                    wound_area_cm2 REAL,
+                    created_at TEXT
+                )
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS foot_photos (
+                    photo_id TEXT PRIMARY KEY,
+                    session_id TEXT,
+                    patient_id TEXT,
+                    photo_data TEXT,
+                    created_at TEXT
+                )
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS consultation_notes (
+                    note_id TEXT PRIMARY KEY,
+                    patient_id TEXT,
+                    free_text TEXT,
+                    extracted_entities TEXT,
+                    created_at TEXT
+                )
+            """)
+            conn.commit()
+        except Exception as e:
+            if conn is not None:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            print(f"[CORE DB INIT WARNING] {e}")
+        finally:
+            if conn is not None:
+                conn.close()
+
+
+ensure_core_tables()
 
 # ── Production ML Wound Severity Model (EfficientNet-B0 / Wagner 0-5) ─────────
 from PIL import Image
@@ -572,10 +655,12 @@ class ScreeningPayload(BaseModel):
 
 @app.get("/health")
 def health() -> dict:
+    db_info = check_database_health(_get_target_databases())
     return {
         "status": "ok",
         "service": "diabetescare-ai-unified-api",
         "cv_engine": "opencv_enhanced",
+        "database": db_info,
         "timestamp": datetime.utcnow().isoformat(),
         "patients_count": len(_PATIENTS_DB),
         "active_alerts_count": len([a for a in _ALERTS_DB if not a.get("resolved")]),
@@ -939,10 +1024,11 @@ def register_patient(payload: PatientRegisterPayload):
         "dpdp_compliant": True,
     })
 
-    # Save to SQLite database
+    # Save to persistent database (PostgreSQL / SQLite)
     for db_file in _get_target_databases():
+        conn = None
         try:
-            conn = sqlite3.connect(db_file)
+            conn = connect_target(db_file)
             c = conn.cursor()
             age_band = f"{(payload.age // 5) * 5}-{(payload.age // 5) * 5 + 4}" if payload.age else None
             c.execute(
@@ -964,9 +1050,16 @@ def register_patient(payload: PatientRegisterPayload):
                 ),
             )
             conn.commit()
-            conn.close()
         except Exception as e:
-            print(f"[DATABASE ERROR] Failed to save patient to SQLite {db_file}: {e}")
+            if conn is not None:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            print(f"[DATABASE ERROR] Failed to save patient to {db_file}: {e}")
+        finally:
+            if conn is not None:
+                conn.close()
 
     return {
         "patient_id": patient_id,
@@ -1591,8 +1684,9 @@ def save_capture_to_sqlite_and_disk(payload: SubmitCapturePayload, photo_id: str
     area_cm2 = payload.measurements.area_cm2 if (payload.measurements and payload.measurements.done) else None
 
     for db_file in _get_target_databases():
+        conn = None
         try:
-            conn = sqlite3.connect(db_file)
+            conn = connect_target(db_file)
             c = conn.cursor()
 
             # Ensure patient exists
@@ -1624,10 +1718,17 @@ def save_capture_to_sqlite_and_disk(payload: SubmitCapturePayload, photo_id: str
             )
 
             conn.commit()
-            conn.close()
-            print(f"[DATABASE] Recorded photo {photo_id} in {db_file}")
+            print(f"[DATABASE] Recorded photo {photo_id}")
         except Exception as e:
-            print(f"[DATABASE ERROR] SQLite write failed for {db_file}: {e}")
+            if conn is not None:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            print(f"[DATABASE ERROR] Write failed: {e}")
+        finally:
+            if conn is not None:
+                conn.close()
 
     return {
         "photo_file": photo_file_rel,
@@ -1714,11 +1815,12 @@ def submit_capture(payload: SubmitCapturePayload):
         "escalated_to": "DOC_IITKGP_01",
     })
 
-    # Save doctor clinical diagnosis note to SQLite
+    # Save doctor clinical diagnosis note to persistent database
     if payload.doctor_diagnosis:
         for db_file in _get_target_databases():
+            conn = None
             try:
-                conn = sqlite3.connect(db_file)
+                conn = connect_target(db_file)
                 c = conn.cursor()
                 note_id = f"NOTE_{uuid.uuid4().hex[:8].upper()}"
                 c.execute(
@@ -1732,9 +1834,16 @@ def submit_capture(payload: SubmitCapturePayload):
                     ),
                 )
                 conn.commit()
-                conn.close()
             except Exception as e:
-                print(f"[SQLITE NOTE ERROR] {e}")
+                if conn is not None:
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                print(f"[NOTE DB ERROR] {e}")
+            finally:
+                if conn is not None:
+                    conn.close()
 
     ai_wagner = payload.measurements.wagner_grade if payload.measurements else 1
     is_concordant = (payload.doctor_wagner_grade is None) or (payload.doctor_wagner_grade == ai_wagner)
@@ -1757,7 +1866,7 @@ def submit_capture(payload: SubmitCapturePayload):
             "is_concordant": is_concordant,
             "doctor_diagnosis": payload.doctor_diagnosis,
         },
-        "message": f"Capture submitted and stored securely in local database & disk: {storage_info.get('photo_file') or 'saved'}",
+        "message": f"Capture submitted and stored securely in database & storage: {storage_info.get('photo_file') or 'saved'}",
     }
 
 
@@ -1766,24 +1875,31 @@ def get_storage_status():
     dbs = _get_target_databases()
     stats = {}
     for db in dbs:
+        is_pg = is_postgres_target(db)
+        label = "postgresql_primary" if is_pg else os.path.basename(db)
+        conn = None
         try:
-            conn = sqlite3.connect(db)
-            c = conn.cursor()
-            c.execute("SELECT count(*) FROM patients")
-            patients_cnt = c.fetchone()[0]
-            c.execute("SELECT count(*) FROM wound_sessions")
-            sessions_cnt = c.fetchone()[0]
-            c.execute("SELECT count(*) FROM foot_photos")
-            photos_cnt = c.fetchone()[0]
-            conn.close()
-            stats[os.path.basename(db)] = {
+            conn = connect_target(db)
+            patients_cnt = conn.execute("SELECT count(*) FROM patients").fetchone()[0]
+            sessions_cnt = conn.execute("SELECT count(*) FROM wound_sessions").fetchone()[0]
+            photos_cnt = conn.execute("SELECT count(*) FROM foot_photos").fetchone()[0]
+            users_cnt = conn.execute("SELECT count(*) FROM app_users").fetchone()[0]
+            subs_cnt = conn.execute("SELECT count(*) FROM workflow_submissions").fetchone()[0]
+            media_cnt = conn.execute("SELECT count(*) FROM workflow_media").fetchone()[0]
+            stats[label] = {
+                "backend": "postgresql" if is_pg else "sqlite",
                 "patients": patients_cnt,
                 "wound_sessions": sessions_cnt,
                 "foot_photos": photos_cnt,
-                "path": db,
+                "workflow_users": users_cnt,
+                "workflow_submissions": subs_cnt,
+                "workflow_media_blobs": media_cnt,
             }
         except Exception as e:
-            stats[os.path.basename(db)] = {"error": str(e)}
+            stats[label] = {"error": str(e)}
+        finally:
+            if conn is not None:
+                conn.close()
 
     files = os.listdir(STORED_PHOTOS_DIR) if os.path.exists(STORED_PHOTOS_DIR) else []
     return {
@@ -1866,6 +1982,26 @@ _workflow_router = create_workflow_router(
 )
 app.include_router(_workflow_router)
 
+
+@app.get("/stored_photos/{filename:path}")
+def serve_stored_media(filename: str):
+    """Serve clinical photos & reports from disk cache or PostgreSQL workflow_media fallback."""
+    safe_name = os.path.basename(filename or "")
+    if not safe_name:
+        raise HTTPException(status_code=404, detail="Media file not found")
+    disk_path = os.path.join(STORED_PHOTOS_DIR, safe_name)
+    if os.path.isfile(disk_path):
+        return FileResponse(disk_path, headers={"Cache-Control": "public, max-age=86400"})
+    blob = _workflow_router.get_media_blob(safe_name)
+    if blob:
+        return Response(
+            content=blob["data_bytes"],
+            media_type=blob["content_type"],
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    raise HTTPException(status_code=404, detail="Media file not found")
+
+
 # ── Mount Frontend Static Build ──────────────────────────────────────────────
 DIST_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "doctor-dashboard", "dist")
 if os.path.exists(DIST_DIR):
@@ -1875,6 +2011,7 @@ if os.path.exists(DIST_DIR):
     async def serve_spa(full_path: str):
         if (
             full_path.startswith("api/")
+            or full_path.startswith("stored_photos/")
             or full_path == "health"
             or full_path.startswith("docs")
             or full_path == "openapi.json"
