@@ -23,15 +23,15 @@ When multiple Doctors, ASHA/ICDS/CHO Field Workers, Moderators, and Patients log
 
 ---
 
-## Option A — 1-Click Cloud Deploy on Render (Managed PostgreSQL + FastAPI)
+## Option A — Free Cloud Deploy on Render (No Credit Card Required)
 
-This repository includes a production `render.yaml` blueprint that provisions both:
-1. **`diabetescare-pg`** (Managed PostgreSQL database)
-2. **`diabetescare-ai-workstation`** (Gunicorn + Uvicorn FastAPI service with `DATABASE_URL` auto-wired)
+This repository includes a free-tier `render.yaml` blueprint (`plan: free` on both services):
+1. **`diabetescare-pg`** (Render Free PostgreSQL — note: Render deletes free Postgres DBs after **30 days**, so for permanent free storage see Option B with Neon/Supabase below!)
+2. **`diabetescare-ai-workstation`** (Render Free Python Web Service with `DATABASE_URL` auto-wired)
 
-### Steps
+### Steps (Render Blueprint)
 1. Open [Render Dashboard](https://dashboard.render.com) → **New + → Blueprint**.
-2. Connect GitHub repository `saugata-malakar/Mobile-app-Updated` and apply `render.yaml`.
+2. Connect GitHub repository `saugata-malakar/Mobile-app-Updated` and apply `render.yaml` (free tier).
 3. Wait for build + health check (`GET /health`). Verify `/health` returns:
    ```json
    {
@@ -43,11 +43,21 @@ This repository includes a production `render.yaml` blueprint that provisions bo
 
 ---
 
-## Option B — Managed PostgreSQL (Neon / Supabase) + Any Cloud / VPS
+## Option B — Recommended $0 Free-Forever Setup (Neon/Supabase Free Postgres + Render Free Web Service)
 
-1. Provision a PostgreSQL instance (Neon, Supabase, AWS RDS, or Ubuntu PostgreSQL).
-2. Set `DATABASE_URL=postgresql://USER:PASS@HOST:5432/DBNAME?sslmode=require` in your backend host environment.
-3. For a Docker VPS, set `POSTGRES_PASSWORD` and `SECRET_KEY` and run:
+If Render Blueprint still asks for card verification or you don't want Render's **30-day Free Postgres expiry**:
+1. Create a free PostgreSQL database at **[Neon](https://neon.tech)** or **[Supabase](https://supabase.com)** ($0, no 30-day deletion).
+2. Copy its connection string (`postgresql://USER:PASS@HOST/DBNAME?sslmode=require`).
+3. In **Render Dashboard → New + → Web Service** (select `saugata-malakar/Mobile-app-Updated`, **Free** plan):
+   - **Build Command:** `pip install -r requirements-api.txt && cd doctor-dashboard && npm install && npm run build && cd ..`
+   - **Start Command:** `gunicorn backend.api.main:app -k uvicorn.workers.UvicornWorker --workers 1 --bind 0.0.0.0:$PORT --timeout 120`
+   - **Environment Variables:**
+     - `DATABASE_URL` = your Neon/Supabase PostgreSQL URL
+     - `SECRET_KEY` = any random 32+ char string
+     - `PYTHONPATH` = `/opt/render/project/src`
+     - `CORS_ORIGINS` = `*`
+     - `SEED_DEMO_DATA` = `true`
+4. Or for a Docker VPS, set `POSTGRES_PASSWORD` and `SECRET_KEY` and run:
    ```bash
    docker compose up -d --build
    ```
