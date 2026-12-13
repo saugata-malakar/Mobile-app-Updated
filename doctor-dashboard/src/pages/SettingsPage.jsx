@@ -34,8 +34,13 @@ export default function SettingsPage() {
   const [name, setName] = useState(user?.full_name || user?.name || 'Dr. Clinical Specialist');
   const [specialisation, setSpecialisation] = useState(user?.specialization || 'Diabetology & Vascular Wound Care');
   const [regNumber, setRegNumber] = useState(user?.worker_id || 'WBMC/NMC #78421-A');
+  const userHub = user?.hub_name?.trim();
+  const hospitalOptions =
+    userHub && !HOSPITAL_NODES.includes(userHub)
+      ? [userHub, ...HOSPITAL_NODES]
+      : HOSPITAL_NODES;
   const [selectedDept, setSelectedDept] = useState(DEPARTMENTS[0]);
-  const [selectedHospital, setSelectedHospital] = useState(HOSPITAL_NODES[0]);
+  const [selectedHospital, setSelectedHospital] = useState(userHub || HOSPITAL_NODES[0]);
   const [emailAlerts, setEmailAlerts] = useState(true);
   const [smsAlerts, setSmsAlerts] = useState(true);
   const [autoEscalate, setAutoEscalate] = useState(true);
@@ -179,7 +184,7 @@ export default function SettingsPage() {
                 onChange={(e) => setSelectedHospital(e.target.value)}
                 className="w-full px-3 py-2 bg-[#091024] border border-[#22335A] rounded-md text-white text-xs focus:ring-1 focus:ring-blue-500 focus:outline-none"
               >
-                {HOSPITAL_NODES.map((h) => (
+                {hospitalOptions.map((h) => (
                   <option key={h} value={h} className="bg-[#0B132B] text-white">{h}</option>
                 ))}
               </select>

@@ -18,8 +18,10 @@
 
 body {
   margin: 0;
-  min-width: 1280px;
+  width: 100%;
+  max-width: 100vw;
+  overflow-x: hidden;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  background: var(--color-background);
-  color: var(--color-text);
+  background: #0b132b;
+  color: #f8fafc;
 }

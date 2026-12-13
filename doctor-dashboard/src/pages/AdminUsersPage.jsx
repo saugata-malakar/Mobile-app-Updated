@@ -228,8 +228,8 @@ export default function AdminUsersPage() {
                 <tr>
                   <th className="py-3 px-4">User & IDs</th>
                   <th className="py-3 px-4">Contact</th>
-                  <th className="py-3 px-4">Role / Subtype</th>
-                  <th className="py-3 px-4">District / Spec.</th>
+                      <th className="py-3 px-4">Role / Subtype</th>
+                  <th className="py-3 px-4">Hub / District / Spec.</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4">Change Role</th>
                   <th className="py-3 px-4 text-right">Admin Actions</th>
@@ -263,7 +263,12 @@ export default function AdminUsersPage() {
                         )}
                       </td>
                       <td className="py-3 px-4 text-slate-300">
-                        {u.district || u.specialization || '—'}
+                        <p className="text-[11px] font-semibold text-blue-300">
+                          {u.hub_name || 'Midnapore Apex Hub'}
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          {u.district || u.specialization || '—'}
+                        </p>
                       </td>
                       <td className="py-3 px-4">
                         <StatusBadge status={u.status || 'active'} />

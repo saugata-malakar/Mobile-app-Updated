@@ -207,7 +207,7 @@ export default function DoctorLogin() {
     }
   };
 
-  const performLogin = async (loginId, loginPass, roleHint, fallbackDemo = null) => {
+  const performLogin = async (loginId, loginPass, roleHint) => {
     setLoading(true);
     setErrorMsg('');
     try {
@@ -215,26 +215,12 @@ export default function DoctorLogin() {
       const effectiveRole = data?.user?.role || data?.role || roleHint;
       navigate(routeForRole(effectiveRole));
     } catch (err) {
-      if (!err?.response && fallbackDemo) {
-        // Offline / static preview fallback for quick demos
-        persistUserSession({
-          user_id: `${fallbackDemo.role.toUpperCase()}_DEMO_01`,
-          role: fallbackDemo.role,
-          full_name: fallbackDemo.name,
-          worker_type: fallbackDemo.worker_type || '',
-          email: fallbackDemo.identifier,
-          token: 'demo_token_authenticated',
-          refresh_token: 'demo_refresh_token',
-        });
-        navigate(routeForRole(fallbackDemo.role));
-      } else {
-        const msg =
-          err?.response?.data?.detail ||
-          err?.response?.data?.message ||
-          err?.message ||
-          'Authentication failed. Please check your credentials.';
-        setErrorMsg(typeof msg === 'string' ? msg : JSON.stringify(msg));
-      }
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Authentication failed. Please check your credentials.';
+      setErrorMsg(typeof msg === 'string' ? msg : JSON.stringify(msg));
     } finally {
       setLoading(false);
     }
@@ -246,11 +232,7 @@ export default function DoctorLogin() {
       setErrorMsg('Please enter your Email / Phone / Username / Worker ID and password.');
       return;
     }
-    await performLogin(identifier.trim(), password, selectedRole.id, {
-      role: selectedRole.id,
-      identifier: identifier.trim(),
-      name: selectedRole.title,
-    });
+    await performLogin(identifier.trim(), password, selectedRole.id);
   };
 
   const handleQuickDemo = async (demo) => {
@@ -259,7 +241,7 @@ export default function DoctorLogin() {
     setMode('login');
     setIdentifier(demo.identifier);
     setPassword(demo.password);
-    await performLogin(demo.identifier, demo.password, demo.role, demo);
+    await performLogin(demo.identifier, demo.password, demo.role);
   };
 
   const handleRegisterSubmit = async (e) => {

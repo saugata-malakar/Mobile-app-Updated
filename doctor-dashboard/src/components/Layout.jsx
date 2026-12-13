@@ -7,6 +7,7 @@ export default function Layout({ doctor, children }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [pwaState, setPwaState] = useState({ canPrompt: false, isInstalled: false });
 
   useEffect(() => subscribePwaState(setPwaState), []);
@@ -84,12 +85,22 @@ export default function Layout({ doctor, children }) {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B132B] text-slate-100 flex font-sans">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#0B132B] text-slate-100 flex font-sans relative">
+      {/* Mobile Drawer Backdrop */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/65 md:hidden"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+
       {/* Sidebar */}
       <aside
-        className={`${
+        className={`fixed inset-y-0 left-0 z-40 ${
           collapsed ? 'w-20' : 'w-64'
-        } bg-[#0E1736] border-r border-[#1D2B52] transition-all duration-200 flex flex-col justify-between shrink-0 select-none z-20`}
+        } ${
+          mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
+        } md:translate-x-0 md:static bg-[#0E1736] border-r border-[#1D2B52] transition-all duration-200 flex flex-col justify-between shrink-0 select-none`}
       >
         <div>
           <div className="p-4 border-b border-[#1D2B52] flex items-center justify-between">
@@ -104,23 +115,34 @@ export default function Layout({ doctor, children }) {
             ) : (
               <span className="mx-auto font-black text-blue-400 text-lg">DC</span>
             )}
-            <button
-              type="button"
-              onClick={() => setCollapsed(!collapsed)}
-              className="text-slate-400 hover:text-white p-1 rounded hover:bg-[#1A284D] text-xs"
-              title="Toggle sidebar"
-            >
-              {collapsed ? '▶' : '◀'}
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setCollapsed(!collapsed)}
+                className="hidden md:inline-block text-slate-400 hover:text-white p-1 rounded hover:bg-[#1A284D] text-xs"
+                title="Toggle sidebar"
+              >
+                {collapsed ? '▶' : '◀'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(false)}
+                className="md:hidden text-slate-300 hover:text-white p-1.5 rounded hover:bg-[#1A284D] text-xs font-bold"
+                title="Close menu"
+              >
+                ✕
+              </button>
+            </div>
           </div>
 
-          <nav className="p-2 space-y-1">
+          <nav className="p-2 space-y-1 overflow-y-auto max-h-[calc(100vh-140px)]">
             {navItems.map((item) => {
               const active = location.pathname === item.to;
               return (
                 <Link
                   key={item.to}
                   to={item.to}
+                  onClick={() => setMobileNavOpen(false)}
                   className={`flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
                     active
                       ? 'bg-blue-600 text-white shadow'
@@ -169,18 +191,26 @@ export default function Layout({ doctor, children }) {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <header className="h-14 bg-[#0E1736] border-b border-[#1D2B52] px-6 flex items-center justify-between shrink-0 select-none">
-          <div className="flex items-center gap-3">
-            <span className="px-2.5 py-1 rounded bg-[#16254A] border border-[#253966] text-blue-300 text-xs font-semibold">
+        <header className="min-h-[3.5rem] bg-[#0E1736] border-b border-[#1D2B52] px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 select-none">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="md:hidden px-2.5 py-1.5 rounded-lg bg-[#16254A] border border-[#253966] text-white text-xs font-bold"
+              aria-label="Open menu"
+            >
+              ☰
+            </button>
+            <span className="px-2 py-1 rounded bg-[#16254A] border border-[#253966] text-blue-300 text-[11px] sm:text-xs font-semibold truncate max-w-[140px] sm:max-w-none">
               {roleTitle}
             </span>
             <span className="text-slate-500 text-xs hidden sm:inline">|</span>
-            <span className="text-slate-400 text-xs hidden sm:inline">
+            <span className="text-slate-400 text-xs hidden sm:inline truncate max-w-[260px] md:max-w-none">
               {storedUser?.hub_name || 'Midnapore Apex Hub'} · {displayName || 'Active Session'}
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
             {!pwaState.isInstalled && (
               <button
                 type="button"
