@@ -3,7 +3,14 @@ import { Link } from 'react-router-dom';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell
 } from 'recharts';
-import { fetchAdminPayments, fetchAdminStats, fetchAdminSubmissions } from '../services/api';
+import {
+  fetchAdminExport,
+  fetchAdminPayments,
+  fetchAdminStats,
+  fetchAdminSubmissions,
+  fetchBackendHealth,
+  isSandboxMode,
+} from '../services/api';
 import {
   formatDateTime,
   formatRupees,
@@ -33,28 +40,32 @@ export default function AdminDashboard() {
   const [stats, setStats] = useState(DEFAULT_STATS);
   const [recentSubs, setRecentSubs] = useState([]);
   const [recentPayments, setRecentPayments] = useState([]);
+  const [backendInfo, setBackendInfo] = useState(null);
+  const [exporting, setExporting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const fetchAll = async () => {
-    const [s, subs, pays] = await Promise.all([
+    const [s, subs, pays, health] = await Promise.all([
       fetchAdminStats(),
       fetchAdminSubmissions({ limit: 8 }),
       fetchAdminPayments({ limit: 6 }),
+      fetchBackendHealth(),
     ]);
-    return { s, subs, pays };
+    return { s, subs, pays, health };
   };
 
   const loadData = async () => {
     setLoading(true);
     setError('');
     try {
-      const { s, subs, pays } = await fetchAll();
+      const { s, subs, pays, health } = await fetchAll();
       if (s && typeof s === 'object') {
         setStats({ ...DEFAULT_STATS, ...s });
       }
       setRecentSubs(normalizeArray(subs, ['submissions', 'items']).slice(0, 8));
       setRecentPayments(normalizeArray(pays, ['payments', 'items']).slice(0, 6));
+      setBackendInfo(health);
     } catch (err) {
       setError(err?.response?.data?.detail || 'Live backend not reachable — showing cached dashboard layout.');
     } finally {
@@ -62,14 +73,37 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleExport = async (fmt) => {
+    setExporting(true);
+    try {
+      const data = await fetchAdminExport(fmt);
+      const isCsv = fmt === 'csv';
+      const content = isCsv ? String(data) : JSON.stringify(data, null, 2);
+      const blob = new Blob([content], { type: isCsv ? 'text/csv;charset=utf-8;' : 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = isCsv ? 'diabetescare_clinical_export.csv' : 'diabetescare_full_export.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err?.response?.data?.detail || 'Could not export backend data.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
     fetchAll()
-      .then(({ s, subs, pays }) => {
+      .then(({ s, subs, pays, health }) => {
         if (cancelled) return;
         if (s && typeof s === 'object') setStats({ ...DEFAULT_STATS, ...s });
         setRecentSubs(normalizeArray(subs, ['submissions', 'items']).slice(0, 8));
         setRecentPayments(normalizeArray(pays, ['payments', 'items']).slice(0, 6));
+        setBackendInfo(health);
       })
       .catch((err) => {
         if (!cancelled) {
@@ -131,6 +165,22 @@ export default function AdminDashboard() {
           >
             ↻ Refresh
           </button>
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={() => handleExport('csv')}
+            className="px-3.5 py-2 rounded-lg bg-sky-700/80 hover:bg-sky-600 text-white font-bold text-xs border border-sky-500/40 disabled:opacity-50"
+          >
+            ⬇ Export CSV
+          </button>
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={() => handleExport('json')}
+            className="px-3.5 py-2 rounded-lg bg-indigo-700/80 hover:bg-indigo-600 text-white font-bold text-xs border border-indigo-500/40 disabled:opacity-50"
+          >
+            {`{ } Export JSON`}
+          </button>
           <Link to="/admin/users" className="px-3.5 py-2 rounded-lg bg-[#1A284D] hover:bg-[#23355E] text-slate-200 font-bold text-xs border border-[#2A3F75]">
             👥 Manage Users
           </Link>
@@ -142,6 +192,36 @@ export default function AdminDashboard() {
           </Link>
         </div>
       </div>
+
+      {/* Live Backend vs Sandbox Storage Status */}
+      {backendInfo && (
+        <div
+          className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+            backendInfo.online && !isSandboxMode()
+              ? 'bg-emerald-950/30 border-emerald-700/50 text-emerald-200'
+              : 'bg-amber-950/40 border-amber-700/50 text-amber-200'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <span className="font-bold uppercase tracking-wider">
+              {backendInfo.online && !isSandboxMode()
+                ? `● Centralized Backend Online (${(backendInfo.database?.backend || 'database').toUpperCase()})`
+                : '● Local Browser Sandbox Only (Not Centralized)'}
+            </span>
+            <span className="text-[11px] opacity-85">
+              {backendInfo.online && !isSandboxMode()
+                ? `All user registrations, photos, clinical notes & payouts are stored centrally at ${backendInfo.url}.`
+                : 'Each browser stores data locally. Deploy the FastAPI + PostgreSQL backend and set VITE_API_BASE_URL to aggregate all users.'}
+            </span>
+          </div>
+          <Link
+            to="/settings"
+            className="px-2.5 py-1 rounded bg-black/30 hover:bg-black/50 text-[11px] font-bold border border-white/10"
+          >
+            Server Settings →
+          </Link>
+        </div>
+      )}
 
       {error && (
         <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-700/50 text-amber-200 text-xs">
