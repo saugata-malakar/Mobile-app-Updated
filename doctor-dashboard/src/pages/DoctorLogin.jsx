@@ -12,6 +12,13 @@ import {
 } from '../services/api';
 import { HUB_OPTIONS } from '../utils/workflowUtils';
 import { subscribePwaState, triggerPwaInstall } from '../utils/pwaInstall';
+import {
+  isNeonAuthEnabled,
+  neonGetSession,
+  neonSignInEmail,
+  neonSignOut,
+  neonSignUpEmail,
+} from '../lib/neonAuth';
 
 const ROLES = [
   {
@@ -134,7 +141,29 @@ export default function DoctorLogin() {
   const [pwaState, setPwaState] = useState({ canPrompt: false, isInstalled: false });
   const [showInstallHelp, setShowInstallHelp] = useState(false);
 
+  // Neon Managed Better Auth state
+  const neonAuthEnabled = isNeonAuthEnabled();
+  const [neonAuthAction, setNeonAuthAction] = useState('signup'); // 'signup' | 'signin'
+  const [neonName, setNeonName] = useState('');
+  const [neonEmail, setNeonEmail] = useState('');
+  const [neonPassword, setNeonPassword] = useState('');
+  const [neonSession, setNeonSession] = useState(null);
+  const [neonStatusMsg, setNeonStatusMsg] = useState('');
+
   useEffect(() => subscribePwaState(setPwaState), []);
+
+  useEffect(() => {
+    if (!neonAuthEnabled) return undefined;
+    let cancelled = false;
+    neonGetSession()
+      .then((sess) => {
+        if (!cancelled) setNeonSession(sess);
+      })
+      .catch(() => {
+        // ignore session lookup issues on mount
+      });
+    return () => { cancelled = true; };
+  }, [neonAuthEnabled]);
 
   const handleInstallApp = async () => {
     const res = await triggerPwaInstall();
@@ -242,6 +271,90 @@ export default function DoctorLogin() {
     setIdentifier(demo.identifier);
     setPassword(demo.password);
     await performLogin(demo.identifier, demo.password, demo.role);
+  };
+
+  const handleNeonAuthSubmit = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setNeonStatusMsg('');
+    if (!neonEmail.trim() || !neonPassword) {
+      setErrorMsg('Email and password are required for Neon Auth.');
+      return;
+    }
+    if (neonAuthAction === 'signup' && !neonName.trim()) {
+      setErrorMsg('Full Name is required to sign up with Neon Auth.');
+      return;
+    }
+    setLoading(true);
+    try {
+      if (neonAuthAction === 'signup') {
+        await neonSignUpEmail({
+          name: neonName.trim(),
+          email: neonEmail.trim(),
+          password: neonPassword,
+        });
+        setNeonStatusMsg('Signed up with Neon Better Auth. Reading current session back…');
+      } else {
+        await neonSignInEmail({
+          email: neonEmail.trim(),
+          password: neonPassword,
+        });
+        setNeonStatusMsg('Signed in with Neon Better Auth.');
+      }
+      const current = await neonGetSession();
+      setNeonSession(current);
+      setNeonPassword('');
+    } catch (err) {
+      setErrorMsg(err?.message || 'Neon Auth request failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleNeonRefreshSession = async () => {
+    setErrorMsg('');
+    setLoading(true);
+    try {
+      const current = await neonGetSession();
+      setNeonSession(current);
+      setNeonStatusMsg(current?.user ? `Verified live Neon Auth session for ${current.user.email}.` : 'No active Neon Auth session found.');
+    } catch (err) {
+      setErrorMsg(err?.message || 'Could not read Neon Auth session.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleNeonSignOut = async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      await neonSignOut();
+      setNeonSession(null);
+      setNeonStatusMsg('Signed out from Neon Auth.');
+    } catch (err) {
+      setErrorMsg(err?.message || 'Sign-out failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleContinueWithNeonUser = () => {
+    if (!neonSession?.user) return;
+    const u = neonSession.user;
+    persistUserSession({
+      user: {
+        user_id: u.id,
+        full_name: u.name || u.email,
+        email: u.email,
+        role: selectedRole.id,
+        district,
+        hub_name: 'Midnapore Apex Hub',
+        status: 'active',
+      },
+      role: selectedRole.id,
+    });
+    navigate(routeForRole(selectedRole.id));
   };
 
   const handleRegisterSubmit = async (e) => {
@@ -438,6 +551,15 @@ export default function DoctorLogin() {
               >
                 Register New Account
               </button>
+              <button
+                type="button"
+                onClick={() => { setMode('neon-auth'); setErrorMsg(''); }}
+                className={`px-4 py-2 rounded-lg text-xs font-bold transition-colors ${
+                  mode === 'neon-auth' ? 'bg-emerald-600 text-white shadow' : 'text-emerald-300/80 hover:text-white'
+                }`}
+              >
+                🔐 Neon Email Auth
+              </button>
             </div>
 
             <button
@@ -520,7 +642,158 @@ export default function DoctorLogin() {
             </div>
           )}
 
-          {mode === 'login' ? (
+          {mode === 'neon-auth' ? (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-emerald-950/25 border border-emerald-700/40 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-emerald-300 uppercase tracking-wider">
+                    Neon Managed Better Auth (PostgreSQL Identity)
+                  </p>
+                  <p className="text-[11px] text-slate-300 mt-0.5">
+                    {neonAuthEnabled
+                      ? 'Connected to Neon Better Auth (`VITE_NEON_AUTH_URL`). Sign up or sign in with email & password.'
+                      : 'Set VITE_NEON_AUTH_URL in .env.local / Vercel env vars to activate Neon Auth.'}
+                  </p>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase ${
+                    neonAuthEnabled ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/40' : 'bg-amber-600/30 text-amber-200 border border-amber-500/40'
+                  }`}
+                >
+                  {neonAuthEnabled ? '● Active' : '● Env Missing'}
+                </span>
+              </div>
+
+              {neonStatusMsg && (
+                <div className="p-3 rounded-lg bg-emerald-950/50 border border-emerald-600/50 text-emerald-200 text-xs font-semibold">
+                  ✓ {neonStatusMsg}
+                </div>
+              )}
+
+              {neonSession?.user ? (
+                <div className="p-5 rounded-xl bg-[#0C152E] border border-emerald-600/50 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                        Active Neon Auth Session
+                      </p>
+                      <h4 className="text-base font-bold text-white mt-0.5">{neonSession.user.name || neonSession.user.email}</h4>
+                      <p className="text-xs text-slate-300">{neonSession.user.email}</p>
+                      <p className="text-[10px] text-slate-400 font-mono mt-1">
+                        User ID: {neonSession.user.id} · Email Verified: {neonSession.user.emailVerified ? 'Yes' : 'Pending'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-2">
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={handleContinueWithNeonUser}
+                      className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow disabled:opacity-50"
+                    >
+                      Enter {selectedRole.title} Portal →
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={handleNeonRefreshSession}
+                      className="px-3.5 py-2 rounded-lg bg-[#162347] hover:bg-[#1E2F5E] text-slate-200 font-bold text-xs border border-[#2A3F75] disabled:opacity-50"
+                    >
+                      ↻ Read Current User
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={handleNeonSignOut}
+                      className="px-3.5 py-2 rounded-lg bg-rose-900/60 hover:bg-rose-800/70 text-rose-100 font-bold text-xs border border-rose-700/50 disabled:opacity-50"
+                    >
+                      Sign Out
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleNeonAuthSubmit} className="space-y-4">
+                  <div className="inline-flex rounded-lg bg-[#0B132B] p-1 border border-[#23355E]">
+                    <button
+                      type="button"
+                      onClick={() => { setNeonAuthAction('signup'); setErrorMsg(''); }}
+                      className={`px-3 py-1.5 rounded text-xs font-bold ${
+                        neonAuthAction === 'signup' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Email Sign Up
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setNeonAuthAction('signin'); setErrorMsg(''); }}
+                      className={`px-3 py-1.5 rounded text-xs font-bold ${
+                        neonAuthAction === 'signin' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Email Sign In
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {neonAuthAction === 'signup' && (
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5">
+                          Full Name *
+                        </label>
+                        <input
+                          type="text"
+                          value={neonName}
+                          onChange={(e) => setNeonName(e.target.value)}
+                          placeholder="e.g. Dr. Saugata Malakar"
+                          required
+                          className="w-full px-3.5 py-2.5 bg-[#0C152E] border border-[#253966] text-white rounded-lg placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 text-xs"
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5">
+                        Email Address *
+                      </label>
+                      <input
+                        type="email"
+                        value={neonEmail}
+                        onChange={(e) => setNeonEmail(e.target.value)}
+                        placeholder="user@hospital.in"
+                        required
+                        className="w-full px-3.5 py-2.5 bg-[#0C152E] border border-[#253966] text-white rounded-lg placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5">
+                        Password *
+                      </label>
+                      <input
+                        type="password"
+                        value={neonPassword}
+                        onChange={(e) => setNeonPassword(e.target.value)}
+                        placeholder="Minimum 8 characters"
+                        required
+                        minLength={8}
+                        className="w-full px-3.5 py-2.5 bg-[#0C152E] border border-[#253966] text-white rounded-lg placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading || !neonAuthEnabled}
+                    className="w-full py-3 px-4 rounded-lg font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition-colors text-xs uppercase tracking-wider disabled:opacity-50 shadow"
+                  >
+                    {loading
+                      ? 'Connecting to Neon Auth…'
+                      : neonAuthAction === 'signup'
+                      ? 'Create Account via Neon Auth'
+                      : 'Sign In via Neon Auth'}
+                  </button>
+                </form>
+              )}
+            </div>
+          ) : mode === 'login' ? (
             <div className="space-y-5">
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

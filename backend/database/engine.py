@@ -18,6 +18,7 @@ import os
 import re
 import sqlite3
 import threading
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 try:
@@ -61,8 +62,38 @@ def is_postgres_target(target: Optional[str]) -> bool:
     return low.startswith("postgresql://") or low.startswith("postgres://")
 
 
+def _read_database_url_from_dotenv() -> str:
+    """Read DATABASE_URL from workspace .env / .env.local files without mutating secrets to logs."""
+    repo_root = Path(__file__).resolve().parents[2]
+    candidates = (
+        repo_root / ".env",
+        repo_root / ".env.local",
+        repo_root / "doctor-dashboard" / ".env.local",
+        repo_root / "doctor-dashboard" / ".env",
+    )
+    for env_path in candidates:
+        if not env_path.is_file():
+            continue
+        try:
+            for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                if k.strip() == "DATABASE_URL":
+                    val = v.strip().strip('"').strip("'")
+                    if val:
+                        return normalize_pg_url(val)
+        except OSError:
+            continue
+    return ""
+
+
 def get_configured_database_url() -> str:
-    return normalize_pg_url(os.getenv("DATABASE_URL", ""))
+    env_val = normalize_pg_url(os.getenv("DATABASE_URL", ""))
+    if env_val:
+        return env_val
+    return _read_database_url_from_dotenv()
 
 
 class HybridRow(dict):
