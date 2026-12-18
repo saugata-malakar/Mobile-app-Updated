@@ -3,6 +3,15 @@ import { defineConfig } from "@neon/config/v1";
 export default defineConfig({
   // Declare your Neon services here
   auth: true,
+  functions: {
+    api: {
+      name: "diabetescare-api",
+      source: "server/api.ts",
+      env: {
+        SECRET_KEY: { value: process.env.SECRET_KEY, required: "default-branch" },
+      },
+    },
+  },
   // Branch policy: per-branch tuning
   branch: (branch) => {
     if (branch.isDefault) {

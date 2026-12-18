@@ -55,6 +55,13 @@ export async function neonGetSession() {
   return res?.data || null;
 }
 
+export async function neonGetToken() {
+  if (!neonAuthClient) return null;
+  const res = await neonAuthClient.token();
+  if (res?.error) return null;
+  return res?.data?.token || null;
+}
+
 export async function neonSignOut() {
   if (!neonAuthClient) return;
   await neonAuthClient.signOut();

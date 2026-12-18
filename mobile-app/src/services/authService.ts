@@ -226,7 +226,7 @@ export async function fetchPublicModerators(): Promise<ModeratorOption[]> {
     const res = await fetchWithTimeout(
       `${getApiBaseUrl()}/api/v1/auth/moderators`,
       {},
-      2500,
+      8000,
     );
     if (!res.ok) {
       return sandbox.sandboxListModerators();
@@ -270,7 +270,7 @@ export async function loginWithIdentifier(
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify(body),
         },
-        3000,
+        8000,
       );
 
       if (!res.ok) {
@@ -371,7 +371,7 @@ export async function registerUserV4(
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify(payload),
         },
-        3000,
+        8000,
       );
 
       if (!regRes.ok) {
@@ -464,7 +464,7 @@ export async function fetchCurrentProfile(): Promise<UserProfile | null> {
       {
         headers: {Authorization: `Bearer ${token}`},
       },
-      3500,
+      8000,
     );
     if (!res.ok) {
       return null;

@@ -40,6 +40,7 @@ const REFRESH_KEY = 'doctor_dashboard_refresh';
 const USER_PROFILE_KEY = 'user_profile';
 const API_URL_STORAGE_KEY = 'dc_api_base_url';
 const SANDBOX_FLAG_KEY = 'dc_sandbox_active';
+export const DEFAULT_PRODUCTION_API_URL = 'https://br-orange-haze-bdhm47c5-api.compute.c-8.us-east-2.aws.neon.tech';
 
 function readInitialApiBaseUrl() {
   try {
@@ -51,7 +52,13 @@ function readInitialApiBaseUrl() {
     // ignore storage access issues
   }
   const envUrl = import.meta.env.VITE_API_BASE_URL || '';
-  return String(envUrl).trim().replace(/\/+$/, '');
+  if (String(envUrl).trim()) {
+    return String(envUrl).trim().replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined' && window.location.port === '8000') {
+    return '';
+  }
+  return DEFAULT_PRODUCTION_API_URL;
 }
 
 export let API_BASE_URL = readInitialApiBaseUrl();
@@ -287,6 +294,14 @@ export async function loginUser(identifier, password, role) {
     () => sandboxLogin(identifier, password)
   );
   persistUserSession(data);
+  return data;
+}
+
+export async function syncNeonAuthUser(payload) {
+  const data = await unwrap(await api.post('/api/v1/auth/neon-sync', payload));
+  if (data?.token && !data?.pending_approval && data?.user?.status === 'active') {
+    persistUserSession(data);
+  }
   return data;
 }
 

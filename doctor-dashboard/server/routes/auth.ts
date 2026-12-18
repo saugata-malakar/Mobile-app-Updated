@@ -1,0 +1,336 @@
+import { Hono } from 'hono';
+import {
+  ALLOWED_ROLES,
+  ALLOWED_WORKER_TYPES,
+  cleanStr,
+  createJwt,
+  getUserFromAuthHeader,
+  hashPassword,
+  pool,
+  serializeUser,
+  uidHex,
+  verifyNeonAuthJwt,
+  verifyPassword,
+} from '../db';
+
+export const authRoutes = new Hono();
+
+export async function requireUser(
+  authHeader: string | undefined,
+  allowedRoles?: Set<string>
+): Promise<{ user?: Record<string, any>; error?: { status: number; detail: string } }> {
+  const user = await getUserFromAuthHeader(authHeader);
+  if (!user) {
+    return { error: { status: 401, detail: 'Authentication required' } };
+  }
+  if (user.status !== 'active') {
+    return {
+      error: {
+        status: 403,
+        detail: `Account is ${user.status || 'inactive'}. Contact administrator.`,
+      },
+    };
+  }
+  if (allowedRoles && user.role !== 'admin' && !allowedRoles.has(user.role)) {
+    return {
+      error: {
+        status: 403,
+        detail: `Restricted to roles: ${Array.from(allowedRoles).sort().join(', ')}`,
+      },
+    };
+  }
+  return { user };
+}
+
+authRoutes.get('/api/v1/auth/moderators', async (c) => {
+  const res = await pool.query(
+    `SELECT user_id, full_name, worker_id, district, hub_name, status
+     FROM app_users
+     WHERE role = 'moderator'
+       AND LOWER(COALESCE(status, 'active')) NOT IN ('rejected', 'suspended')
+     ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, created_at DESC`
+  );
+  return c.json({ moderators: res.rows });
+});
+
+authRoutes.post('/api/v1/auth/register', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const role = String(body.role || 'field_worker').trim().toLowerCase();
+  if (!ALLOWED_ROLES.has(role)) {
+    return c.json(
+      { detail: `Invalid role '${role}'. Allowed: ${Array.from(ALLOWED_ROLES).sort().join(', ')}` },
+      400
+    );
+  }
+
+  let workerType = cleanStr(body.worker_type);
+  if (role === 'field_worker') {
+    workerType = (workerType || 'ASHA').toUpperCase();
+    if (!ALLOWED_WORKER_TYPES.has(workerType)) {
+      return c.json({ detail: 'worker_type must be ASHA, ICDS, or CHO' }, 400);
+    }
+  } else {
+    workerType = null;
+  }
+
+  const email = cleanStr(body.email)?.toLowerCase() ?? null;
+  const phone = cleanStr(body.phone);
+  const username = cleanStr(body.username);
+  let workerId = cleanStr(body.worker_id);
+  const fullName = cleanStr(body.full_name);
+  const password = String(body.password || '');
+
+  if (!fullName) {
+    return c.json({ detail: 'full_name is required' }, 400);
+  }
+  if (!email && !phone && !username && !workerId) {
+    return c.json(
+      { detail: 'Provide at least one of email, phone, username, or worker_id' },
+      400
+    );
+  }
+  if (password.length < 4) {
+    return c.json({ detail: 'Password must be at least 4 characters' }, 400);
+  }
+
+  const prefixMap: Record<string, string> = {
+    doctor: 'DOC',
+    field_worker: workerType || 'ASHA',
+    moderator: 'MOD',
+    admin: 'ADM',
+    patient: 'PAT',
+  };
+  const userId = uidHex(prefixMap[role] || 'USR', 4);
+  if (!workerId) workerId = userId;
+
+  const district = cleanStr(body.district) || 'Paschim Medinipur';
+  const hubName = cleanStr(body.hub_name) || 'Midnapore Apex Hub';
+  const specialization = cleanStr(body.specialization);
+  const nowIso = new Date().toISOString();
+  const requestedModId = cleanStr(body.assigned_moderator_id);
+
+  let assignedModId: string | null = null;
+  let assignedModName: string | null = null;
+  if (role === 'field_worker' && requestedModId) {
+    const modRes = await pool.query(
+      `SELECT user_id, full_name FROM app_users WHERE LOWER(user_id) = LOWER($1) AND role = 'moderator' LIMIT 1`,
+      [requestedModId]
+    );
+    if (!modRes.rows[0]) {
+      return c.json({ detail: 'Selected Moderator was not found' }, 400);
+    }
+    assignedModId = modRes.rows[0].user_id;
+    assignedModName = modRes.rows[0].full_name;
+  }
+
+  for (const [fieldName, val] of [
+    ['email', email],
+    ['phone', phone],
+    ['username', username],
+    ['worker_id', workerId],
+  ] as const) {
+    if (!val) continue;
+    const dup = await pool.query(
+      `SELECT user_id FROM app_users WHERE LOWER(COALESCE(${fieldName}, '')) = LOWER($1) LIMIT 1`,
+      [val]
+    );
+    if (dup.rows[0]) {
+      return c.json(
+        { detail: `An account with this ${fieldName} already exists.` },
+        409
+      );
+    }
+  }
+
+  await pool.query(
+    `INSERT INTO app_users (
+       user_id, email, phone, username, worker_id, password_hash,
+       full_name, role, worker_type, district, hub_name, specialization,
+       assigned_moderator_id, assigned_moderator_name, status, created_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'pending', $15)`,
+    [
+      userId,
+      email,
+      phone,
+      username,
+      workerId,
+      hashPassword(password),
+      fullName,
+      role,
+      workerType,
+      district,
+      hubName,
+      specialization,
+      assignedModId,
+      assignedModName,
+      nowIso,
+    ]
+  );
+
+  const rowRes = await pool.query(`SELECT * FROM app_users WHERE user_id = $1`, [userId]);
+  const user = serializeUser(rowRes.rows[0]);
+  return c.json(
+    {
+      status: 'pending_verification',
+      data: {
+        user,
+        role: user.role,
+        pending_approval: true,
+        message: 'Registration received. Your account is pending Admin verification before login.',
+      },
+    },
+    201
+  );
+});
+
+authRoutes.post('/api/v1/auth/login', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const ident =
+    cleanStr(body.identifier) ||
+    cleanStr(body.email) ||
+    cleanStr(body.phone) ||
+    cleanStr(body.username) ||
+    cleanStr(body.worker_id);
+
+  if (!ident) {
+    return c.json({ detail: 'Provide email, phone, username, or worker_id' }, 400);
+  }
+
+  const res = await pool.query(
+    `SELECT * FROM app_users
+     WHERE LOWER(COALESCE(email, '')) = LOWER($1)
+        OR LOWER(COALESCE(phone, '')) = LOWER($1)
+        OR LOWER(COALESCE(username, '')) = LOWER($1)
+        OR LOWER(COALESCE(worker_id, '')) = LOWER($1)
+     LIMIT 1`,
+    [ident]
+  );
+  const row = res.rows[0];
+  if (!row || !verifyPassword(String(body.password || ''), row.password_hash)) {
+    return c.json({ detail: 'Invalid credentials' }, 401);
+  }
+
+  const reqRole = cleanStr(body.role)?.toLowerCase();
+  if (reqRole && row.role !== reqRole && !(reqRole === 'admin' && row.role === 'admin')) {
+    return c.json(
+      { detail: `Account belongs to role '${row.role}', not '${reqRole}'` },
+      403
+    );
+  }
+  if (row.status === 'pending') {
+    return c.json(
+      { detail: 'Account is pending Admin verification. Please wait for Administrator approval before logging in.' },
+      403
+    );
+  }
+  if (row.status !== 'active') {
+    return c.json(
+      { detail: `Account is ${row.status}. Contact Administrator.` },
+      403
+    );
+  }
+
+  const user = serializeUser(row);
+  const token = createJwt(row);
+  return c.json({
+    status: 'success',
+    data: {
+      token,
+      refresh_token: token,
+      role: user.role,
+      user_id: user.user_id,
+      name: user.full_name,
+      worker_type: user.worker_type,
+      user,
+    },
+  });
+});
+
+authRoutes.get('/api/v1/auth/me', async (c) => {
+  const { user, error } = await requireUser(c.req.header('authorization'));
+  if (error) return c.json({ detail: error.detail }, error.status as any);
+  return c.json({ status: 'success', data: user });
+});
+
+authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const neonToken = cleanStr(body.neon_token) ||
+    cleanStr(c.req.header('authorization')?.replace(/^Bearer\s+/i, ''));
+  if (!neonToken) {
+    return c.json({ detail: 'neon_token is required' }, 400);
+  }
+
+  let claims: Record<string, any>;
+  try {
+    claims = await verifyNeonAuthJwt(neonToken);
+  } catch (err: any) {
+    return c.json({ detail: err?.message || 'Invalid Neon Auth JWT' }, 401);
+  }
+
+  const email = cleanStr(claims.email || body.email)?.toLowerCase();
+  if (!email) {
+    return c.json({ detail: 'Neon Auth token missing email claim' }, 400);
+  }
+
+  const existing = await pool.query(
+    `SELECT * FROM app_users WHERE LOWER(COALESCE(email, '')) = LOWER($1) LIMIT 1`,
+    [email]
+  );
+
+  if (existing.rows[0]) {
+    const row = existing.rows[0];
+    const user = serializeUser(row);
+    if (row.status !== 'active') {
+      return c.json({
+        status: 'pending_verification',
+        data: {
+          user,
+          pending_approval: row.status === 'pending',
+          message: `Account is ${row.status}. Admin approval is required before clinical portal access.`,
+        },
+      });
+    }
+    const token = createJwt(row);
+    return c.json({ status: 'success', data: { token, refresh_token: token, role: user.role, user } });
+  }
+
+  const requestedRole = String(body.role || 'doctor').trim().toLowerCase();
+  const role = ALLOWED_ROLES.has(requestedRole) ? requestedRole : 'doctor';
+  const fullName = cleanStr(claims.name || body.name || email.split('@')[0]) || 'Clinician';
+  const userId = uidHex(role === 'field_worker' ? 'ASHA' : role.slice(0, 3).toUpperCase(), 4);
+  const nowIso = new Date().toISOString();
+
+  await pool.query(
+    `INSERT INTO app_users (
+       user_id, email, username, worker_id, password_hash,
+       full_name, role, district, hub_name, status, created_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10)
+     ON CONFLICT DO NOTHING`,
+    [
+      userId,
+      email,
+      email.split('@')[0],
+      userId,
+      '',
+      fullName,
+      role,
+      cleanStr(body.district) || 'Paschim Medinipur',
+      cleanStr(body.hub_name) || 'Midnapore Apex Hub',
+      nowIso,
+    ]
+  );
+
+  const created = await pool.query(`SELECT * FROM app_users WHERE user_id = $1`, [userId]);
+  const user = serializeUser(created.rows[0]);
+  return c.json(
+    {
+      status: 'pending_verification',
+      data: {
+        user,
+        pending_approval: true,
+        message: 'Neon Auth identity linked. Pending Admin verification before clinical portal access.',
+      },
+    },
+    201
+  );
+});

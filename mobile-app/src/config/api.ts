@@ -1,7 +1,8 @@
 import {NativeModules, Platform} from 'react-native';
 import RNFS from 'react-native-fs';
 
-export const DEFAULT_LAN_URL = 'http://192.168.31.94:8000';
+export const DEFAULT_PRODUCTION_URL = 'https://br-orange-haze-bdhm47c5-api.compute.c-8.us-east-2.aws.neon.tech';
+export const DEFAULT_LAN_URL = DEFAULT_PRODUCTION_URL;
 export const DEFAULT_EMULATOR_URL = 'http://10.0.2.2:8000';
 export const DEFAULT_LOCALHOST_URL = 'http://localhost:8000';
 
@@ -50,7 +51,7 @@ export function setMobileSandboxMode(flag: boolean): void {
 export async function fetchWithTimeout(
   url: string,
   options: RequestInit = {},
-  timeoutMs: number = 4000,
+  timeoutMs: number = 8000,
 ): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => {
@@ -109,7 +110,17 @@ export async function initApiBaseUrl(): Promise<string> {
     if (exists) {
       const saved = await RNFS.readFile(SERVER_URL_FILE, 'utf8');
       if (saved && saved.trim()) {
-        customApiBaseUrl = normalizeBaseUrl(saved);
+        const normalized = normalizeBaseUrl(saved);
+        const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
+        const isStaleLocal =
+          normalized.includes('192.168.31.94') ||
+          (!isDev && (normalized.includes('10.0.2.2') || normalized.includes('localhost')));
+        if (isStaleLocal) {
+          customApiBaseUrl = DEFAULT_PRODUCTION_URL;
+          await RNFS.writeFile(SERVER_URL_FILE, DEFAULT_PRODUCTION_URL, 'utf8').catch(() => {});
+        } else {
+          customApiBaseUrl = normalized;
+        }
       }
     }
   } catch {

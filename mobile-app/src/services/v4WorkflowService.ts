@@ -109,7 +109,7 @@ export function resolvePhotoUri(
 export async function pingServerHealth(customUrl?: string): Promise<boolean> {
   const target = (customUrl || getApiBaseUrl()).replace(/\/+$/, '');
   try {
-    const res = await fetchWithTimeout(`${target}/health`, {}, 3000);
+    const res = await fetchWithTimeout(`${target}/health`, {}, 8000);
     if (!res.ok) {
       setMobileSandboxMode(true);
       return false;

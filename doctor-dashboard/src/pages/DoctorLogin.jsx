@@ -9,12 +9,14 @@ import {
   pingBackendHealth,
   registerUser,
   setApiBaseUrl,
+  syncNeonAuthUser,
 } from '../services/api';
 import { HUB_OPTIONS } from '../utils/workflowUtils';
 import { subscribePwaState, triggerPwaInstall } from '../utils/pwaInstall';
 import {
   isNeonAuthEnabled,
   neonGetSession,
+  neonGetToken,
   neonSignInEmail,
   neonSignOut,
   neonSignUpEmail,
@@ -339,22 +341,40 @@ export default function DoctorLogin() {
     }
   };
 
-  const handleContinueWithNeonUser = () => {
+  const handleContinueWithNeonUser = async () => {
     if (!neonSession?.user) return;
     const u = neonSession.user;
-    persistUserSession({
-      user: {
-        user_id: u.id,
-        full_name: u.name || u.email,
-        email: u.email,
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const neonToken = await neonGetToken();
+      if (!neonToken) {
+        throw new Error('Could not obtain Neon Auth token. Please sign in again.');
+      }
+      const res = await syncNeonAuthUser({
+        neon_token: neonToken,
         role: selectedRole.id,
+        name: u.name || u.email,
+        email: u.email,
         district,
         hub_name: 'Midnapore Apex Hub',
-        status: 'active',
-      },
-      role: selectedRole.id,
-    });
-    navigate(routeForRole(selectedRole.id));
+      });
+      if (res?.pending_approval || res?.user?.status === 'pending' || !res?.token) {
+        setPendingNotice({
+          name: res?.user?.full_name || u.name || u.email,
+          role: res?.user?.role || selectedRole.id,
+          workerId: res?.user?.worker_id || res?.user?.user_id || u.id,
+          message: res?.message || 'Account linked in Postgres and awaiting Admin verification.',
+        });
+        return;
+      }
+      navigate(routeForRole(res?.user?.role || selectedRole.id));
+    } catch (err) {
+      const msg = err?.response?.data?.detail || err?.message || 'Could not sync Neon Auth account with backend.';
+      setErrorMsg(msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleRegisterSubmit = async (e) => {
