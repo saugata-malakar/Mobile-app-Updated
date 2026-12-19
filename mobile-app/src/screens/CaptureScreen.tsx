@@ -196,7 +196,7 @@ export default function CaptureScreen() {
           PermissionsAndroid.PERMISSIONS.CAMERA,
           {
             title: 'Camera Permission Required',
-            message: 'DiabetesCare AI requires camera access to capture clinical wound images.',
+            message: 'Arogya Nidaan requires camera access to capture clinical wound images.',
             buttonPositive: 'Grant Access',
             buttonNegative: 'Cancel',
           },

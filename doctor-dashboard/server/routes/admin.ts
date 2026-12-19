@@ -457,7 +457,7 @@ adminRoutes.get('/api/v1/admin/export', async (c) => {
     }
     return c.body(lines.join('\n'), 200, {
       'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': 'attachment; filename="diabetescare_clinical_export.csv"',
+      'Content-Disposition': 'attachment; filename="arogya_nidaan_clinical_export.csv"',
     });
   }
 

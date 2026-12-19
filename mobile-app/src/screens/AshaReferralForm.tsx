@@ -82,7 +82,7 @@ export default function AshaReferralForm({navigation, route}: {navigation: Nav; 
     const primary = p.conditions?.[0] ?? diagnosisDescription;
     const rec = p.recommendation ?? diagnosisDescription;
     return [
-      'PHC REFERRAL SLIP (HealthScreen)',
+      'PHC REFERRAL SLIP (Arogya Nidaan)',
       '────────────────────────',
       `Date: ${referralDate}`,
       '',
@@ -105,7 +105,7 @@ export default function AshaReferralForm({navigation, route}: {navigation: Nav; 
       `Name: ${ashaName || '—'}`,
       `NHM ID: ${ashaId || '—'}`,
       '',
-      'Generated via HealthScreen ASHA app. Server PDF available in a later release.',
+      'Generated via Arogya Nidaan ASHA app. Server PDF available in a later release.',
     ]
       .filter(Boolean)
       .join('\n');

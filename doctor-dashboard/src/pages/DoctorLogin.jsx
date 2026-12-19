@@ -464,7 +464,7 @@ export default function DoctorLogin() {
             National Health Authority · ABDM & DPDP Act 2023 Compliant
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-            DiabetesCare AI — Unified Clinical & Field Portal
+            Arogya Nidaan — Unified Clinical & Field Portal
           </h1>
           <p className="text-slate-400 text-xs sm:text-sm mt-1 max-w-xl mx-auto">
             Single workstation for Doctors, ASHA / ICDS / CHO Field Collectors, QA Moderators, and Hospital Administrators

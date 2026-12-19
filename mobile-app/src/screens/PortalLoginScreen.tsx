@@ -360,7 +360,7 @@ export default function PortalLoginScreen() {
           <View style={styles.header}>
             <View style={styles.logoRow}>
               <View style={styles.logoDot} />
-              <Text style={styles.appTitle}>DiabetesCare AI</Text>
+              <Text style={styles.appTitle}>Arogya Nidaan</Text>
               <View style={styles.versionPill}>
                 <Text style={styles.versionText}>v4.0</Text>
               </View>

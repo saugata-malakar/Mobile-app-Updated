@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 
 const STATUTORY_CLAUSES = [
   { section: 'Section 4(1)', title: 'Notice & Informed Consent', status: '100% Compliant', desc: 'Granular consent switches (Clinical, Research, AI Training) obtained prior to photographic capture.', icon: '📜' },
@@ -26,7 +26,7 @@ export default function DpdpCompliancePage() {
     setVerifyResult({
       status: 'AUTHENTIC',
       timestamp: '2026-08-27 10:14:02 UTC',
-      issuer: 'DiabetesCare AI Institutional Ledger',
+      issuer: 'Arogya Nidaan Institutional Ledger',
       integrity: '100% Unaltered',
       algorithm: 'ECDSA-SHA256',
     });

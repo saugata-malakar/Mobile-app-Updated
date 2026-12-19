@@ -26,10 +26,10 @@ export default function SplashScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.logoCircle}>
-        <Text style={styles.logoText}>HS</Text>
+        <Text style={styles.logoText}>AN</Text>
       </View>
-      <Text style={styles.title}>HealthScreen</Text>
-      <Text style={styles.subtitle}>DiabetesCare AI · wound monitoring</Text>
+      <Text style={styles.title}>Arogya Nidaan</Text>
+      <Text style={styles.subtitle}>Arogya Nidaan · Clinical Screening</Text>
       <ActivityIndicator style={styles.spinner} size="large" color="#2563EB" />
     </View>
   );

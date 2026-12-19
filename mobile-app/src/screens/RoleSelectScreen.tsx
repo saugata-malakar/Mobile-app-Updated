@@ -76,7 +76,7 @@ export default function RoleSelectScreen({navigation}: Props) {
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="light-content" backgroundColor={V4_COLORS.bg} />
       <ScrollView contentContainerStyle={styles.container}>
-        <Text style={styles.kicker}>DIABETESCARE AI · v4.0</Text>
+        <Text style={styles.kicker}>AROGYA NIDAAN · v4.0</Text>
         <Text style={styles.title}>Select Your Role</Text>
         <Text style={styles.sub}>
           Choose your portal to sign in or register with your ID, phone, email, or username.

@@ -108,12 +108,12 @@ export default function Layout({ doctor, children }) {
               <div>
                 <div className="flex items-center gap-2">
                   <span className="w-3 h-3 rounded-full bg-blue-500"></span>
-                  <h1 className="font-bold text-sm tracking-tight text-white">DiabetesCare AI</h1>
+                  <h1 className="font-bold text-sm tracking-tight text-white">Arogya Nidaan</h1>
                 </div>
                 <p className="text-[10px] text-slate-400 mt-0.5 font-medium">IIT Kharagpur & MMCH</p>
               </div>
             ) : (
-              <span className="mx-auto font-black text-blue-400 text-lg">DC</span>
+              <span className="mx-auto font-black text-blue-400 text-lg">AN</span>
             )}
             <div className="flex items-center gap-1">
               <button
@@ -218,7 +218,7 @@ export default function Layout({ doctor, children }) {
                   const res = await triggerPwaInstall();
                   if (res?.outcome === 'manual') {
                     window.alert(
-                      'To install DiabetesCare AI on your phone (auto-updates on refresh):\n\n• Android Chrome: Tap ⋮ (top right) → "Install app" or "Add to Home screen"\n• iPhone Safari: Tap Share (↑) → "Add to Home Screen"'
+                      'To install Arogya Nidaan on your phone (auto-updates on refresh):\n\n• Android Chrome: Tap ⋮ (top right) → "Install app" or "Add to Home screen"\n• iPhone Safari: Tap Share (↑) → "Add to Home Screen"'
                     );
                   }
                 }}

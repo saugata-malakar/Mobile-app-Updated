@@ -1,5 +1,5 @@
-/* DiabetesCare AI PWA Service Worker — Network-First for instant updates */
-const CACHE_NAME = 'dc-pwa-shell-v1';
+/* Arogya Nidaan PWA Service Worker — Network-First for instant updates */
+const CACHE_NAME = 'arogya-nidaan-pwa-v2';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

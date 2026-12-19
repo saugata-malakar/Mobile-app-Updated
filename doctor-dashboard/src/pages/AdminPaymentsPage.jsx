@@ -165,7 +165,7 @@ export default function AdminPaymentsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `diabetescare_payout_ledger_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `arogya_nidaan_payout_ledger_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

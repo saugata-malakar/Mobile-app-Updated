@@ -83,7 +83,7 @@ export default function AdminDashboard() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = isCsv ? 'diabetescare_clinical_export.csv' : 'diabetescare_full_export.json';
+      a.download = isCsv ? 'arogya_nidaan_clinical_export.csv' : 'arogya_nidaan_full_export.json';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

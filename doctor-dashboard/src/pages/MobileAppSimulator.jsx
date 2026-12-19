@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 export default function MobileAppSimulator() {
@@ -94,7 +94,7 @@ export default function MobileAppSimulator() {
                 <div className="flex items-center gap-2">
                   <span className="text-base">🩹</span>
                   <div>
-                    <h2 className="text-xs font-bold text-white">DiabetesCare AI</h2>
+                    <h2 className="text-xs font-bold text-white">Arogya Nidaan</h2>
                     <p className="text-[9px] text-blue-300">ASHA Field Assistant v1.4</p>
                   </div>
                 </div>

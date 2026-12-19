@@ -124,7 +124,7 @@ export default function PatientRegistrationScreen() {
 
         <View style={styles.header}>
           <Text style={styles.title}>Patient Registration</Text>
-          <Text style={styles.subtitle}>DiabetesCare AI · ORELA Lab, IIT Kharagpur</Text>
+          <Text style={styles.subtitle}>Arogya Nidaan · ORELA Lab, IIT Kharagpur</Text>
         </View>
 
         {/* ── Operator ID ───────────────────────────────────────────────── */}
