@@ -97,23 +97,30 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchAll()
-      .then(({ s, subs, pays, health }) => {
-        if (cancelled) return;
-        if (s && typeof s === 'object') setStats({ ...DEFAULT_STATS, ...s });
-        setRecentSubs(normalizeArray(subs, ['submissions', 'items']).slice(0, 8));
-        setRecentPayments(normalizeArray(pays, ['payments', 'items']).slice(0, 6));
-        setBackendInfo(health);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err?.response?.data?.detail || 'Live backend not reachable — showing cached dashboard layout.');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => { cancelled = true; };
+    const syncDashboard = () => {
+      fetchAll()
+        .then(({ s, subs, pays, health }) => {
+          if (cancelled) return;
+          if (s && typeof s === 'object') setStats({ ...DEFAULT_STATS, ...s });
+          setRecentSubs(normalizeArray(subs, ['submissions', 'items']).slice(0, 8));
+          setRecentPayments(normalizeArray(pays, ['payments', 'items']).slice(0, 6));
+          setBackendInfo(health);
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setError(err?.response?.data?.detail || 'Live backend not reachable — showing cached dashboard layout.');
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    };
+    syncDashboard();
+    const timer = setInterval(syncDashboard, 10000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, []);
 
   const byRole = stats.users_by_role || {};

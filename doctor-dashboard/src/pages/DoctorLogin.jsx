@@ -306,6 +306,43 @@ export default function DoctorLogin() {
       const current = await neonGetSession();
       setNeonSession(current);
       setNeonPassword('');
+      // Immediately sync Neon Auth user into Postgres app_users so Admin on both Website & APK sees pending verification requests right away
+      try {
+        const neonToken = await neonGetToken();
+        const u = current?.user;
+        if (neonToken && u) {
+          const resolvedHub =
+            (hubOption === 'Other' ? customHubName.trim() : hubOption) || 'Midnapore Apex Hub';
+          const syncRes = await syncNeonAuthUser({
+            neon_token: neonToken,
+            role: selectedRole.id,
+            name: u.name || neonName.trim() || u.email,
+            email: u.email,
+            district,
+            hub_name: resolvedHub,
+            worker_type: selectedRole.id === 'field_worker' ? workerType : undefined,
+            assigned_moderator_id:
+              selectedRole.id === 'field_worker' ? assignedModeratorId || undefined : undefined,
+          });
+          if (syncRes?.pending_approval || syncRes?.user?.status === 'pending') {
+            setPendingNotice({
+              name: syncRes?.user?.full_name || u.name || u.email,
+              role: syncRes?.user?.role || selectedRole.id,
+              workerId: syncRes?.user?.worker_id || syncRes?.user?.user_id || u.id,
+              message:
+                syncRes?.message ||
+                'Account synced to Neon Postgres and sent to Admin for verification (visible on both Website & APK).',
+            });
+            setNeonStatusMsg(
+              'Signed up with Neon Auth & sent verification request to Admin (Website + APK).',
+            );
+          } else if (syncRes?.token) {
+            setNeonStatusMsg('Verified Neon Auth account synced — click Enter Portal to open.');
+          }
+        }
+      } catch {
+        // Keep session card usable for manual Enter Portal retry
+      }
     } catch (err) {
       setErrorMsg(err?.message || 'Neon Auth request failed.');
     } finally {
@@ -351,13 +388,18 @@ export default function DoctorLogin() {
       if (!neonToken) {
         throw new Error('Could not obtain Neon Auth token. Please sign in again.');
       }
+      const resolvedHub =
+        (hubOption === 'Other' ? customHubName.trim() : hubOption) || 'Midnapore Apex Hub';
       const res = await syncNeonAuthUser({
         neon_token: neonToken,
         role: selectedRole.id,
         name: u.name || u.email,
         email: u.email,
         district,
-        hub_name: 'Midnapore Apex Hub',
+        hub_name: resolvedHub,
+        worker_type: selectedRole.id === 'field_worker' ? workerType : undefined,
+        assigned_moderator_id:
+          selectedRole.id === 'field_worker' ? assignedModeratorId || undefined : undefined,
       });
       if (res?.pending_approval || res?.user?.status === 'pending' || !res?.token) {
         setPendingNotice({

@@ -104,6 +104,10 @@ export default function ModeratorHomeScreen({navigation}: Props) {
   useFocusEffect(
     useCallback(() => {
       loadData();
+      const timer = setInterval(() => {
+        loadData();
+      }, 10000);
+      return () => clearInterval(timer);
     }, [loadData]),
   );
 

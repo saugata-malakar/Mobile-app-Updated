@@ -115,44 +115,53 @@ export default function ModeratorDashboard() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      statusTab === 'edit_requests'
-        ? fetchModeratorEditRequests('all')
-        : fetchModeratorQueue(statusTab, selectedWorkerId),
-      fetchModeratorEditRequests('pending').catch(() => ({ requests: [] })),
-      fetchModeratorFieldWorkers().catch(() => ({ field_workers: [] })),
-      fetchMyPayments(user?.user_id).catch(() => null),
-    ])
-      .then(([qRes, erRes, fwRes, pRes]) => {
-        if (cancelled) return;
-        const items =
-          statusTab === 'edit_requests'
-            ? normalizeArray(qRes, ['requests', 'submissions', 'items'])
-            : normalizeArray(qRes, ['queue', 'submissions', 'items']);
-        const pendingEdits = normalizeArray(erRes, ['requests', 'items']);
-        const workers = normalizeArray(fwRes, ['field_workers', 'users', 'items']);
-        setQueue(items);
-        setEditRequests(pendingEdits);
-        setFieldWorkers(workers);
-        if (items.length > 0) {
-          const keep = items.find((i) => i.submission_id === selected?.submission_id) || items[0];
-          selectSubmission(keep);
-        } else {
-          setSelected(null);
-        }
-        if (pRes && typeof pRes === 'object') {
-          const payList = normalizeArray(pRes, ['payments', 'items']);
-          const total = pRes.total_earned ?? payList.reduce((acc, p) => acc + Number(p.amount || 0), 0);
-          setEarnings({ total_earned: total, count: payList.length });
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) setFeedback(err?.response?.data?.detail || 'Could not load moderator queue.');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => { cancelled = true; };
+    const syncModeratorQueue = (autoSelectFirst) => {
+      Promise.all([
+        statusTab === 'edit_requests'
+          ? fetchModeratorEditRequests('all')
+          : fetchModeratorQueue(statusTab, selectedWorkerId),
+        fetchModeratorEditRequests('pending').catch(() => ({ requests: [] })),
+        fetchModeratorFieldWorkers().catch(() => ({ field_workers: [] })),
+        fetchMyPayments(user?.user_id).catch(() => null),
+      ])
+        .then(([qRes, erRes, fwRes, pRes]) => {
+          if (cancelled) return;
+          const items =
+            statusTab === 'edit_requests'
+              ? normalizeArray(qRes, ['requests', 'submissions', 'items'])
+              : normalizeArray(qRes, ['queue', 'submissions', 'items']);
+          const pendingEdits = normalizeArray(erRes, ['requests', 'items']);
+          const workers = normalizeArray(fwRes, ['field_workers', 'users', 'items']);
+          setQueue(items);
+          setEditRequests(pendingEdits);
+          setFieldWorkers(workers);
+          if (autoSelectFirst) {
+            if (items.length > 0) {
+              const keep = items.find((i) => i.submission_id === selected?.submission_id) || items[0];
+              selectSubmission(keep);
+            } else {
+              setSelected(null);
+            }
+          }
+          if (pRes && typeof pRes === 'object') {
+            const payList = normalizeArray(pRes, ['payments', 'items']);
+            const total = pRes.total_earned ?? payList.reduce((acc, p) => acc + Number(p.amount || 0), 0);
+            setEarnings({ total_earned: total, count: payList.length });
+          }
+        })
+        .catch((err) => {
+          if (!cancelled) setFeedback(err?.response?.data?.detail || 'Could not load moderator queue.');
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    };
+    syncModeratorQueue(true);
+    const timer = setInterval(() => syncModeratorQueue(false), 10000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusTab, selectedWorkerId]);
 

@@ -96,6 +96,10 @@ export default function AdminHomeScreen({navigation}: Props) {
   useFocusEffect(
     useCallback(() => {
       loadAll();
+      const timer = setInterval(() => {
+        loadAll();
+      }, 10000);
+      return () => clearInterval(timer);
     }, [loadAll]),
   );
 
@@ -485,6 +489,9 @@ export default function AdminHomeScreen({navigation}: Props) {
                       {u.role}
                       {u.worker_type ? ` (${u.worker_type})` : ''} ·{' '}
                       {u.worker_id || u.email || u.phone}
+                    </Text>
+                    <Text style={[styles.rowSub, {color: '#93C5FD'}]}>
+                      Hub: {u.hub_name || 'Midnapore Apex Hub'}
                     </Text>
                     {u.role === 'field_worker' && (
                       <Text style={[styles.rowSub, {color: '#FDE68A'}]}>

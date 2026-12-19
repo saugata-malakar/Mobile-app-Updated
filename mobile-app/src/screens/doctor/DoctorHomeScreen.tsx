@@ -67,6 +67,10 @@ export default function DoctorHomeScreen({navigation}: Props) {
   useFocusEffect(
     useCallback(() => {
       loadDashboard();
+      const timer = setInterval(() => {
+        loadDashboard();
+      }, 10000);
+      return () => clearInterval(timer);
     }, [loadDashboard]),
   );
 

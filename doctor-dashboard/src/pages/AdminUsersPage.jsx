@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   approveAdminUser,
   fetchAdminUsers,
@@ -33,6 +33,11 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState('');
   const [feedback, setFeedback] = useState('');
+  const searchRef = useRef(search);
+
+  useEffect(() => {
+    searchRef.current = search;
+  }, [search]);
 
   const loadUsers = async (r = roleFilter, s = search, st = statusFilter) => {
     setLoading(true);
@@ -48,18 +53,24 @@ export default function AdminUsersPage() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchAdminUsers(roleFilter, search, statusFilter)
-      .then((res) => {
-        if (!cancelled) setUsers(normalizeArray(res, ['users', 'items']));
-      })
-      .catch((err) => {
-        if (!cancelled) setFeedback(err?.response?.data?.detail || err?.message || 'Could not load users from backend.');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const syncUsers = () => {
+      fetchAdminUsers(roleFilter, searchRef.current, statusFilter)
+        .then((res) => {
+          if (!cancelled) setUsers(normalizeArray(res, ['users', 'items']));
+        })
+        .catch((err) => {
+          if (!cancelled) setFeedback(err?.response?.data?.detail || err?.message || 'Could not load users from backend.');
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    };
+    syncUsers();
+    const timer = setInterval(syncUsers, 10000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [roleFilter, statusFilter]);
 
   const handleApprove = async (user) => {

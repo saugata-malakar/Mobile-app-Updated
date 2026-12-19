@@ -46,6 +46,10 @@ export default function DoctorQueueScreen({navigation}: Props) {
   useFocusEffect(
     useCallback(() => {
       loadQueue();
+      const timer = setInterval(() => {
+        loadQueue();
+      }, 10000);
+      return () => clearInterval(timer);
     }, [loadQueue]),
   );
 

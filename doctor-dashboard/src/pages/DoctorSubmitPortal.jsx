@@ -154,25 +154,32 @@ export default function DoctorSubmitPortal({ defaultTab = 'collect' }) {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      fetchMyPayments(user?.user_id).catch(() => null),
-      fetchMySubmissions(user?.user_id).catch(() => []),
-      fetchDoctorValidationQueue().catch(() => []),
-    ]).then(([payRes, subsRes, qRes]) => {
-      if (cancelled) return;
-      if (payRes && typeof payRes === 'object') {
-        const list = normalizeArray(payRes, ['payments', 'items']);
-        const total = payRes.total_earned ?? list.reduce((s, p) => s + Number(p.amount || 0), 0);
-        setEarnings({ total_earned: total, count: list.length });
-      }
-      setMySubmissions(normalizeArray(subsRes, ['submissions', 'items']));
-      const qItems = normalizeArray(qRes, ['queue', 'submissions', 'items']);
-      setQueue(qItems);
-      if (qItems.length > 0) {
-        selectQueueItem(qItems[0]);
-      }
-    });
-    return () => { cancelled = true; };
+    const syncDoctorData = (autoSelectFirst) => {
+      Promise.all([
+        fetchMyPayments(user?.user_id).catch(() => null),
+        fetchMySubmissions(user?.user_id).catch(() => []),
+        fetchDoctorValidationQueue().catch(() => []),
+      ]).then(([payRes, subsRes, qRes]) => {
+        if (cancelled) return;
+        if (payRes && typeof payRes === 'object') {
+          const list = normalizeArray(payRes, ['payments', 'items']);
+          const total = payRes.total_earned ?? list.reduce((s, p) => s + Number(p.amount || 0), 0);
+          setEarnings({ total_earned: total, count: list.length });
+        }
+        setMySubmissions(normalizeArray(subsRes, ['submissions', 'items']));
+        const qItems = normalizeArray(qRes, ['queue', 'submissions', 'items']);
+        setQueue(qItems);
+        if (autoSelectFirst && qItems.length > 0) {
+          selectQueueItem(qItems[0]);
+        }
+      });
+    };
+    syncDoctorData(true);
+    const timer = setInterval(() => syncDoctorData(false), 10000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { clearAuth, getApiBaseUrl, getStoredUser, isSandboxMode } from '../services/api';
+import { clearAuth, fetchAdminStats, getApiBaseUrl, getStoredUser, isSandboxMode } from '../services/api';
 import { subscribePwaState, triggerPwaInstall } from '../utils/pwaInstall';
 
 export default function Layout({ doctor, children }) {
@@ -16,6 +16,28 @@ export default function Layout({ doctor, children }) {
   const currentRole = (storedUser?.role || localStorage.getItem('user_role') || 'doctor').toLowerCase();
   const workerType = storedUser?.worker_type || localStorage.getItem('worker_type') || '';
   const displayName = storedUser?.full_name || storedUser?.name || doctor?.name;
+  const isAdmin = currentRole === 'admin' || currentRole === 'hospital_admin';
+  const [pendingUserCount, setPendingUserCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    let cancelled = false;
+    const pollPending = () => {
+      fetchAdminStats()
+        .then((s) => {
+          if (!cancelled && s && typeof s === 'object') {
+            setPendingUserCount(Number(s.pending_users || 0));
+          }
+        })
+        .catch(() => {});
+    };
+    pollPending();
+    const timer = setInterval(pollPending, 10000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [isAdmin]);
 
   const logout = () => {
     clearAuth();
@@ -31,7 +53,12 @@ export default function Layout({ doctor, children }) {
     roleBadge = 'Full Platform Oversight & Verification';
     navItems = [
       { to: '/admin-overview', label: 'Admin Control Center', icon: '⚙️' },
-      { to: '/admin/users', label: 'Verify & Manage Users', icon: '👥' },
+      {
+        to: '/admin/users',
+        label: 'Verify & Manage Users',
+        icon: '👥',
+        badge: pendingUserCount > 0 ? pendingUserCount : null,
+      },
       { to: '/admin/submissions', label: 'Submissions & Photos', icon: '🖼️' },
       { to: '/admin/payments', label: 'Payments & ₹ Ledger', icon: '💰' },
       { to: '/', label: 'Doctor Triage Hub', icon: '⚡' },
@@ -151,7 +178,16 @@ export default function Layout({ doctor, children }) {
                   title={collapsed ? item.label : undefined}
                 >
                   <span className="text-base shrink-0">{item.icon}</span>
-                  {!collapsed && <span className="truncate">{item.label}</span>}
+                  {!collapsed && (
+                    <span className="flex-1 flex items-center justify-between gap-2 min-w-0">
+                      <span className="truncate">{item.label}</span>
+                      {item.badge ? (
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-slate-950 shrink-0">
+                          {item.badge}
+                        </span>
+                      ) : null}
+                    </span>
+                  )}
                 </Link>
               );
             })}
