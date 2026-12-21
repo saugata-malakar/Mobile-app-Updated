@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   fetchModeratorEditRequests,
   fetchModeratorFieldWorkers,
@@ -267,6 +268,12 @@ export default function ModeratorDashboard() {
             <span className="text-base font-bold text-emerald-400">{formatRupees(earnings.total_earned)}</span>
             <span className="text-[10px] text-slate-400 ml-1.5">({earnings.count} payouts)</span>
           </div>
+          <Link
+            to="/field-collector"
+            className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow"
+          >
+            ➕ Add Patient / Screening Data
+          </Link>
           <button
             type="button"
             onClick={() => loadQueueAndEarnings(statusTab)}

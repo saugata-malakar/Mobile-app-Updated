@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
-import { fetchAdminLoginLogs } from '../services/api';
+import { Link } from 'react-router-dom';
+import { fetchAdminLoginLogs, getStoredUser } from '../services/api';
 import { formatDateTime } from '../utils/workflowUtils';
 import { RoleBadge, StatusBadge } from '../components/WorkflowShared';
-
-const GOOGLE_SHEET_URL =
-  'https://docs.google.com/spreadsheets/d/1xO54X9a0wVMH1KKlCvtdRdB46x0ydIWXIZ-dnpwgdhk/edit?usp=drivesdk';
 
 const ROLE_FILTERS = [
   { value: 'ALL', label: 'All Roles' },
@@ -29,8 +27,13 @@ const EVENT_BADGE = {
 };
 
 export default function AdminLoginLogsPage() {
+  const currentUser = getStoredUser();
+  const isLocalOwnerEmail =
+    String(currentUser?.email || '').trim().toLowerCase() === 'malakarg95@gmail.com';
   const [data, setData] = useState({
+    is_owner_gmail: isLocalOwnerEmail,
     sheet_owner_email: 'malakarg95@gmail.com',
+    google_sheet_url: '',
     live_csv_url: '',
     total_events: 0,
     total_users: 0,
@@ -62,7 +65,8 @@ export default function AdminLoginLogsPage() {
     };
   }, []);
 
-  const rows = Array.isArray(data?.rows) ? data.rows : [];
+  const ownerUnlocked = Boolean(data?.is_owner_gmail) && isLocalOwnerEmail;
+  const rows = ownerUnlocked && Array.isArray(data?.rows) ? data.rows : [];
   const filtered = rows.filter((r) => {
     if (roleFilter !== 'ALL' && String(r.role || '').toLowerCase() !== roleFilter) return false;
     if (eventsOnly && ['account_directory', 'account_last_login'].includes(r.event_type)) {
@@ -91,6 +95,30 @@ export default function AdminLoginLogsPage() {
     }
   };
 
+  if (!loading && !ownerUnlocked) {
+    return (
+      <div className="max-w-2xl mx-auto mt-10 p-6 rounded-2xl bg-[#111C38] border border-amber-500/50 space-y-3 text-center font-sans">
+        <p className="text-3xl">🔒</p>
+        <h2 className="text-lg font-bold text-white">
+          Private Live Login Sheet — Owner Access Only
+        </h2>
+        <p className="text-xs text-slate-300 leading-relaxed">
+          This Google Sheet and live login directory is strictly locked to{' '}
+          <strong className="text-emerald-300">malakarg95@gmail.com</strong>. You are currently signed in as{' '}
+          <strong className="text-amber-200">{currentUser?.email || currentUser?.username || 'Admin'}</strong>.
+        </p>
+        <div className="pt-2">
+          <Link
+            to="/login"
+            className="inline-block px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold"
+          >
+            🔵 Sign In with Google (malakarg95@gmail.com)
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5 max-w-7xl font-sans">
       <div className="p-5 rounded-2xl bg-[#111C38] border border-[#23355E] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -107,14 +135,16 @@ export default function AdminLoginLogsPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <a
-            href={GOOGLE_SHEET_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
-          >
-            📊 Open Google Sheet (malakarg95@gmail.com)
-          </a>
+          {data.google_sheet_url && (
+            <a
+              href={data.google_sheet_url}
+              target="_blank"
+              rel="noreferrer"
+              className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+            >
+              📊 Open Google Sheet (malakarg95@gmail.com)
+            </a>
+          )}
           {data.live_csv_url && (
             <>
               <a

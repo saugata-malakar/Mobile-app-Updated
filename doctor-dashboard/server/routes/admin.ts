@@ -565,16 +565,38 @@ async function buildLiveSheetRows() {
   return { combined, logs, users };
 }
 
+const OWNER_GMAIL = 'malakarg95@gmail.com';
+const OWNER_GOOGLE_SHEET_URL =
+  'https://docs.google.com/spreadsheets/d/1xO54X9a0wVMH1KKlCvtdRdB46x0ydIWXIZ-dnpwgdhk/edit?usp=drivesdk';
+
 adminRoutes.get('/api/v1/admin/login-logs', async (c) => {
-  const { error } = await requireUser(c.req.header('authorization'), new Set(['admin']));
+  const { user, error } = await requireUser(c.req.header('authorization'), new Set(['admin']));
   if (error) return c.json({ detail: error.detail }, error.status as any);
+
+  const isOwnerGmail = String(user?.email || '').trim().toLowerCase() === OWNER_GMAIL;
+  if (!isOwnerGmail) {
+    return c.json({
+      is_owner_gmail: false,
+      sheet_owner_email: OWNER_GMAIL,
+      google_sheet_url: '',
+      live_csv_url: '',
+      total_events: 0,
+      total_users: 0,
+      logs: [],
+      users: [],
+      rows: [],
+      detail: `Private to owner Gmail account (${OWNER_GMAIL}). Sign in via Google as ${OWNER_GMAIL} to view the live sheet.`,
+    });
+  }
 
   const { combined, logs, users } = await buildLiveSheetRows();
   const origin = new URL(c.req.url).origin;
   const sheetKey = getSheetFeedKey();
 
   return c.json({
-    sheet_owner_email: 'malakarg95@gmail.com',
+    is_owner_gmail: true,
+    sheet_owner_email: OWNER_GMAIL,
+    google_sheet_url: OWNER_GOOGLE_SHEET_URL,
     live_csv_url: `${origin}/api/v1/admin/live-sheet.csv?key=${sheetKey}`,
     total_events: logs.length,
     total_users: users.length,
@@ -587,8 +609,11 @@ adminRoutes.get('/api/v1/admin/login-logs', async (c) => {
 adminRoutes.get('/api/v1/admin/live-sheet.csv', async (c) => {
   const qKey = c.req.query('key');
   if (!verifySheetFeedKey(qKey)) {
-    const { error } = await requireUser(c.req.header('authorization'), new Set(['admin']));
+    const { user, error } = await requireUser(c.req.header('authorization'), new Set(['admin']));
     if (error) return c.json({ detail: error.detail }, error.status as any);
+    if (String(user?.email || '').trim().toLowerCase() !== OWNER_GMAIL) {
+      return c.json({ detail: `Forbidden: Private live login sheet belongs only to ${OWNER_GMAIL}` }, 403);
+    }
   }
 
   const { combined } = await buildLiveSheetRows();

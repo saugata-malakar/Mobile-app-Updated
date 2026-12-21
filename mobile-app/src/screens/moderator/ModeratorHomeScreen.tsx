@@ -169,6 +169,17 @@ export default function ModeratorHomeScreen({navigation}: Props) {
           </View>
         </View>
 
+        <TouchableOpacity
+          activeOpacity={0.9}
+          style={styles.collectBtn}
+          onPress={() =>
+            navigation.navigate('PatientDetailsForm', {role: 'moderator'})
+          }>
+          <Text style={styles.collectBtnText}>
+            ➕ Add Patient / Screening Data
+          </Text>
+        </TouchableOpacity>
+
         {/* Filter Tabs */}
         <View style={styles.segment}>
           <TouchableOpacity
@@ -473,6 +484,14 @@ const styles = StyleSheet.create({
     color: V4_COLORS.text,
     marginTop: 4,
   },
+  collectBtn: {
+    backgroundColor: '#10B981',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  collectBtnText: {color: '#052E16', fontWeight: '900', fontSize: 13},
   segment: {
     flexDirection: 'row',
     backgroundColor: V4_COLORS.card,

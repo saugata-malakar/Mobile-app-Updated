@@ -601,14 +601,37 @@ export default function PortalLoginScreen() {
                   </TouchableOpacity>
                 )}
 
-                <Text style={styles.label}>
-                  Email, Phone Number, Username, or Worker ID
-                </Text>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 4,
+                  }}>
+                  <Text style={[styles.label, {marginBottom: 0}]}>
+                    Your Email ID, Phone, or Worker ID
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setIdentifier('');
+                      setPassword('');
+                    }}>
+                    <Text
+                      style={{
+                        color: '#60A5FA',
+                        fontSize: 11,
+                        fontWeight: '700',
+                      }}>
+                      ✉️ Use My Email
+                    </Text>
+                  </TouchableOpacity>
+                </View>
                 <TextInput
                   value={identifier}
                   onChangeText={setIdentifier}
                   autoCapitalize="none"
-                  placeholder="doctor@demo.in / 9831000001 / asha001"
+                  keyboardType="email-address"
+                  placeholder="Enter your Email ID, Phone, or Worker ID"
                   placeholderTextColor="rgba(148,163,184,0.75)"
                   style={styles.input}
                 />
@@ -669,7 +692,9 @@ export default function PortalLoginScreen() {
                   style={styles.input}
                 />
 
-                <Text style={[styles.label, {marginTop: 10}]}>Email (Optional)</Text>
+                <Text style={[styles.label, {marginTop: 10}]}>
+                  Email ID (for Email Login &amp; Data Entry)
+                </Text>
                 <TextInput
                   value={email}
                   onChangeText={setEmail}

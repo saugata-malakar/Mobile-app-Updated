@@ -1,25 +1,39 @@
-import React from 'react';
 import { Link } from 'react-router-dom';
+import { getStoredUser } from '../services/api';
 
 export default function PatientPortal() {
+  const user = getStoredUser();
+  const displayName = user?.full_name || 'Ramesh Chandra Sen';
+  const mrnOrEmail = user?.email || user?.worker_id || user?.user_id || 'PAT_KGP_01';
+
   return (
     <div className="space-y-6 max-w-5xl font-sans">
       {/* ── Reassuring Patient Welcome Banner ── */}
       <div className="p-6 rounded-2xl bg-gradient-to-r from-[#0C2744] via-[#103E6D] to-[#0C2744] border border-[#1D5188] shadow-xl">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-blue-300">Welcome, Ramesh Chandra Sen</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-blue-300">
+              Welcome, {displayName}
+            </span>
             <h2 className="text-2xl font-bold text-white mt-1">My Wound Healing Journey</h2>
             <p className="text-xs text-blue-200 mt-0.5">
-              MRN: PAT_KGP_01 · Left Plantar Great Toe Ulcer · Assigned Doctor: Dr. Clinical Specialist
+              ID: {mrnOrEmail} · Left Plantar Great Toe Ulcer · Assigned Doctor: Dr. Clinical Specialist
             </p>
           </div>
-          <Link
-            to="/teleconsults"
-            className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg flex items-center gap-2"
-          >
-            <span>📹</span> Join Doctor Teleconsult
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              to="/field-collector"
+              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg flex items-center gap-1.5"
+            >
+              <span>➕</span> Add Screening / Patient Data
+            </Link>
+            <Link
+              to="/teleconsults"
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg flex items-center gap-2"
+            >
+              <span>📹</span> Join Doctor Teleconsult
+            </Link>
+          </div>
         </div>
       </div>
 

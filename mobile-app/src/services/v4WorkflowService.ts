@@ -738,7 +738,9 @@ export async function getAdminStats(): Promise<AdminStats> {
 }
 
 export async function getAdminLoginLogs(): Promise<{
+  is_owner_gmail?: boolean;
   sheet_owner_email: string;
+  google_sheet_url?: string;
   live_csv_url: string;
   total_events: number;
   total_users: number;
@@ -757,7 +759,9 @@ export async function getAdminLoginLogs(): Promise<{
     async () => {
       const users = await sandbox.sandboxGetAdminUsers();
       return {
+        is_owner_gmail: false,
         sheet_owner_email: 'malakarg95@gmail.com',
+        google_sheet_url: '',
         live_csv_url: '',
         total_events: 0,
         total_users: users.length,

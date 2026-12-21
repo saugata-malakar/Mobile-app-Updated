@@ -364,20 +364,31 @@ export default function DoctorCommandHubScreen() {
           <View style={styles.viewContainer}>
             <View style={styles.commandBanner}>
               <View style={styles.deptBadgeRow}>
-                <Text style={styles.deptLabel}>WELCOME, RAMESH CHANDRA SEN</Text>
+                <Text style={styles.deptLabel}>
+                  WELCOME, {(profile?.name || 'PATIENT').toUpperCase()}
+                </Text>
                 <View style={styles.hubBadge}>
-                  <Text style={styles.hubBadgeText}>MRN: PAT_KGP_01</Text>
+                  <Text style={styles.hubBadgeText}>
+                    ID: {profile?.mrnOrId || 'PAT_KGP_01'}
+                  </Text>
                 </View>
               </View>
               <Text style={styles.commandTitle}>My Wound Healing Journey</Text>
               <Text style={styles.commandSubtitle}>
                 Left Plantar Great Toe Ulcer · Assigned Doctor: Dr. Clinical Specialist (Diabetology & Vascular Wound Care)
               </Text>
-              <TouchableOpacity
-                style={[styles.bannerTeleBtn, { marginTop: 6, alignSelf: 'flex-start' }]}
-                onPress={() => setActiveTab('teleconsult')}>
-                <Text style={styles.bannerTeleBtnText}>📹 Join Doctor Teleconsult</Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
+                <TouchableOpacity
+                  style={[styles.bannerTeleBtn, { backgroundColor: BLUE_BTN }]}
+                  onPress={() => navigation.navigate('PatientDetailsForm', { role: 'patient' })}>
+                  <Text style={styles.bannerTeleBtnText}>➕ Add Screening / Patient Data</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.bannerTeleBtn}
+                  onPress={() => setActiveTab('teleconsult')}>
+                  <Text style={styles.bannerTeleBtnText}>📹 Join Doctor Teleconsult</Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             {/* Emergency SOS Banner */}

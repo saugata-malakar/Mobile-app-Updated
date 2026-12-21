@@ -48,8 +48,7 @@ type Props = {
 
 type AdminTab = 'overview' | 'users' | 'submissions' | 'payments' | 'logs';
 
-const GOOGLE_SHEET_URL =
-  'https://docs.google.com/spreadsheets/d/1xO54X9a0wVMH1KKlCvtdRdB46x0ydIWXIZ-dnpwgdhk/edit?usp=drivesdk';
+const OWNER_GMAIL = 'malakarg95@gmail.com';
 
 export default function AdminHomeScreen({navigation}: Props) {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -59,6 +58,10 @@ export default function AdminHomeScreen({navigation}: Props) {
   const [submissions, setSubmissions] = useState<SubmissionRecord[]>([]);
   const [payments, setPayments] = useState<PaymentItem[]>([]);
   const [loginRows, setLoginRows] = useState<Array<Record<string, any>>>([]);
+  const [sheetMeta, setSheetMeta] = useState<{
+    isOwnerGmail: boolean;
+    googleSheetUrl: string;
+  }>({isOwnerGmail: false, googleSheetUrl: ''});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -123,7 +126,18 @@ export default function AdminHomeScreen({navigation}: Props) {
       setUsers(u);
       setSubmissions(subs);
       setPayments(pays);
-      setLoginRows(Array.isArray(logsData?.rows) ? logsData.rows : []);
+      const localOwner =
+        String(session?.user?.email || '')
+          .trim()
+          .toLowerCase() === OWNER_GMAIL;
+      const apiOwner = Boolean(logsData?.is_owner_gmail) && localOwner;
+      setSheetMeta({
+        isOwnerGmail: apiOwner,
+        googleSheetUrl: apiOwner ? String(logsData?.google_sheet_url || '') : '',
+      });
+      setLoginRows(
+        apiOwner && Array.isArray(logsData?.rows) ? logsData.rows : [],
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -342,7 +356,9 @@ export default function AdminHomeScreen({navigation}: Props) {
               {key: 'users', label: 'Users'},
               {key: 'submissions', label: 'Cases'},
               {key: 'payments', label: 'Payouts'},
-              {key: 'logs', label: 'Sheet'},
+              ...(String(user?.email || '').trim().toLowerCase() === OWNER_GMAIL
+                ? [{key: 'logs' as const, label: 'Sheet'}]
+                : []),
             ] as const
           ).map(t => (
             <TouchableOpacity
@@ -770,24 +786,43 @@ export default function AdminHomeScreen({navigation}: Props) {
 
         {tab === 'logs' && (
           <>
-            <TouchableOpacity
-              style={[
-                styles.rowCard,
-                {
-                  borderColor: 'rgba(16, 185, 129, 0.55)',
-                  backgroundColor: 'rgba(16, 185, 129, 0.14)',
-                },
-              ]}
-              onPress={() => Linking.openURL(GOOGLE_SHEET_URL)}>
-              <Text style={[styles.rowTitle, {color: '#6EE7B7'}]}>
-                📊 Open Live Google Sheet (malakarg95@gmail.com) →
-              </Text>
-              <Text style={styles.rowSub}>
-                Auto-synced live via Neon Postgres · All Admin, Moderator,
-                Doctor, ASHA/ICDS/CHO &amp; Patient logins
-              </Text>
-            </TouchableOpacity>
-            {loginRows.slice(0, 60).map((r, idx) => (
+            {!sheetMeta.isOwnerGmail || !sheetMeta.googleSheetUrl ? (
+              <View
+                style={[
+                  styles.rowCard,
+                  {
+                    borderColor: 'rgba(245, 158, 11, 0.55)',
+                    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                  },
+                ]}>
+                <Text style={[styles.rowTitle, {color: '#FDE68A'}]}>
+                  🔒 Private Live Sheet — Owner Access Only
+                </Text>
+                <Text style={styles.rowSub}>
+                  This live Google Sheet belongs exclusively to {OWNER_GMAIL}. Sign out
+                  and tap &quot;Continue with Google&quot; using {OWNER_GMAIL} to open it.
+                </Text>
+              </View>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={[
+                    styles.rowCard,
+                    {
+                      borderColor: 'rgba(16, 185, 129, 0.55)',
+                      backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                    },
+                  ]}
+                  onPress={() => Linking.openURL(sheetMeta.googleSheetUrl)}>
+                  <Text style={[styles.rowTitle, {color: '#6EE7B7'}]}>
+                    📊 Open Live Google Sheet ({OWNER_GMAIL}) →
+                  </Text>
+                  <Text style={styles.rowSub}>
+                    Auto-synced live via Neon Postgres · All Admin, Moderator,
+                    Doctor, ASHA/ICDS/CHO &amp; Patient logins
+                  </Text>
+                </TouchableOpacity>
+                {loginRows.slice(0, 60).map((r, idx) => (
               <View
                 key={`${r.user_id}-${r.created_at}-${idx}`}
                 style={styles.rowCard}>
@@ -823,6 +858,8 @@ export default function AdminHomeScreen({navigation}: Props) {
                 </View>
               </View>
             ))}
+              </>
+            )}
           </>
         )}
       </ScrollView>

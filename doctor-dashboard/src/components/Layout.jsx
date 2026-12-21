@@ -24,6 +24,7 @@ export default function Layout({ doctor, children }) {
   const workerType = storedUser?.worker_type || localStorage.getItem('worker_type') || '';
   const displayName = storedUser?.full_name || storedUser?.name || doctor?.name;
   const isAdmin = currentRole === 'admin' || currentRole === 'hospital_admin';
+  const isOwnerGmail = (storedUser?.email || '').trim().toLowerCase() === 'malakarg95@gmail.com';
   const [pendingUserCount, setPendingUserCount] = useState(0);
 
   useEffect(() => {
@@ -66,8 +67,8 @@ export default function Layout({ doctor, children }) {
         icon: '👥',
         badge: pendingUserCount > 0 ? pendingUserCount : null,
       },
-      { to: '/admin/login-logs', label: 'Live Login Sheet', icon: '📊' },
       { to: '/admin/submissions', label: 'Submissions & Photos', icon: '🖼️' },
+      ...(isOwnerGmail ? [{ to: '/admin/login-logs', label: 'Private Login Sheet (malakarg95)', icon: '📊' }] : []),
       { to: '/admin/payments', label: 'Payments & ₹ Ledger', icon: '💰' },
       { to: '/', label: 'Doctor Triage Hub', icon: '⚡' },
       { to: '/doctor/collect', label: 'Doctor Record Upload', icon: '🩺' },
@@ -84,6 +85,7 @@ export default function Layout({ doctor, children }) {
     roleBadge = '₹20 / Approved Record';
     navItems = [
       { to: '/moderator', label: 'Moderator Review Queue', icon: '🔍' },
+      { to: '/field-collector', label: 'Add Patient / Screening Data', icon: '➕' },
       { to: '/settings', label: 'Profile & Earnings', icon: '💰' },
     ];
   } else if (currentRole === 'field_worker') {
@@ -94,10 +96,11 @@ export default function Layout({ doctor, children }) {
       { to: '/settings', label: 'Profile & Earnings', icon: '💰' },
     ];
   } else if (currentRole === 'patient') {
-    roleTitle = 'Ramesh Chandra Sen';
-    roleBadge = 'MRN: PAT_KGP_01';
+    roleTitle = storedUser?.full_name || 'Patient Portal';
+    roleBadge = storedUser?.email || storedUser?.worker_id || 'MRN: PAT_KGP_01';
     navItems = [
       { to: '/patient-portal', label: 'My Healing Journey', icon: '🩹' },
+      { to: '/field-collector', label: 'Add Screening / Patient Data', icon: '➕' },
       { to: '/teleconsults', label: 'Join Govt Teleconsult', icon: '📹' },
       { to: '/mobile-simulator', label: 'Mobile Camera Capture Flow', icon: '📱' },
       { to: '/patients/PAT_KGP_01', label: 'Full Wound Trajectory', icon: '📈' },

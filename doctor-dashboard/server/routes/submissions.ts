@@ -99,7 +99,7 @@ async function hydrateManySubmissions(rows: Record<string, any>[]): Promise<Reco
 workflowRoutes.post('/api/v1/submissions', async (c) => {
   const { user, error } = await requireUser(
     c.req.header('authorization'),
-    new Set(['doctor', 'field_worker', 'admin'])
+    new Set(['doctor', 'field_worker', 'moderator', 'patient', 'admin'])
   );
   if (error || !user) return c.json({ detail: error?.detail || 'Unauthorized' }, (error?.status || 401) as any);
 
@@ -158,7 +158,7 @@ workflowRoutes.post('/api/v1/submissions', async (c) => {
 async function handleUpdateSubmission(c: any) {
   const { user, error } = await requireUser(
     c.req.header('authorization'),
-    new Set(['doctor', 'field_worker', 'moderator', 'admin'])
+    new Set(['doctor', 'field_worker', 'moderator', 'patient', 'admin'])
   );
   if (error || !user) return c.json({ detail: error?.detail || 'Unauthorized' }, (error?.status || 401) as any);
 
@@ -167,16 +167,16 @@ async function handleUpdateSubmission(c: any) {
   if (!sub) return c.json({ detail: 'Submission not found' }, 404);
 
   const isOwner = sub.submitted_by_user_id === user.user_id;
-  if (user.role === 'field_worker') {
-    if (!isOwner) return c.json({ detail: 'Only the owning field worker can edit this record' }, 403);
+  if (user.role === 'field_worker' || user.role === 'patient') {
+    if (!isOwner) return c.json({ detail: 'Only the owning submitter can edit this record' }, 403);
     if (!['draft', 'rejected'].includes(sub.status) && sub.edit_request_status !== 'approved') {
       return c.json(
         { detail: 'Submitted record is locked. Click Request Edit to ask your Moderator to unlock it.' },
         403
       );
     }
-  } else if (user.role === 'moderator') {
-    return c.json({ detail: 'Moderators approve edit requests; Doctors or field workers edit details.' }, 403);
+  } else if (user.role === 'moderator' && !isOwner) {
+    return c.json({ detail: 'Moderators approve edit requests; Doctors or record owners edit details.' }, 403);
   }
 
   const body = await c.req.json().catch(() => ({}));
@@ -241,7 +241,7 @@ workflowRoutes.patch('/api/v1/submissions/:subId', handleUpdateSubmission);
 workflowRoutes.post('/api/v1/submissions/:subId/request-edit', async (c) => {
   const { user, error } = await requireUser(
     c.req.header('authorization'),
-    new Set(['field_worker', 'doctor', 'admin'])
+    new Set(['field_worker', 'moderator', 'patient', 'doctor', 'admin'])
   );
   if (error || !user) return c.json({ detail: error?.detail || 'Unauthorized' }, (error?.status || 401) as any);
   const subId = c.req.param('subId');
@@ -271,7 +271,7 @@ workflowRoutes.post('/api/v1/submissions/:subId/request-edit', async (c) => {
 workflowRoutes.post('/api/v1/submissions/:subId/photos', async (c) => {
   const { user, error } = await requireUser(
     c.req.header('authorization'),
-    new Set(['doctor', 'field_worker', 'admin'])
+    new Set(['doctor', 'field_worker', 'moderator', 'patient', 'admin'])
   );
   if (error || !user) return c.json({ detail: error?.detail || 'Unauthorized' }, (error?.status || 401) as any);
   const subId = c.req.param('subId');
@@ -381,7 +381,7 @@ workflowRoutes.post('/api/v1/submissions/:subId/photos', async (c) => {
 workflowRoutes.post('/api/v1/submissions/:subId/reports', async (c) => {
   const { user, error } = await requireUser(
     c.req.header('authorization'),
-    new Set(['doctor', 'field_worker', 'admin'])
+    new Set(['doctor', 'field_worker', 'moderator', 'patient', 'admin'])
   );
   if (error || !user) return c.json({ detail: error?.detail || 'Unauthorized' }, (error?.status || 401) as any);
   const subId = c.req.param('subId');
@@ -466,7 +466,7 @@ workflowRoutes.post('/api/v1/submissions/:subId/clinical-note', async (c) => {
 workflowRoutes.post('/api/v1/submissions/:subId/submit', async (c) => {
   const { user, error } = await requireUser(
     c.req.header('authorization'),
-    new Set(['doctor', 'field_worker', 'admin'])
+    new Set(['doctor', 'field_worker', 'moderator', 'patient', 'admin'])
   );
   if (error || !user) return c.json({ detail: error?.detail || 'Unauthorized' }, (error?.status || 401) as any);
   const subId = c.req.param('subId');

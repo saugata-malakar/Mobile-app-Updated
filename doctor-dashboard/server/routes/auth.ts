@@ -432,10 +432,13 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
     return c.json({ detail: err?.message || 'Invalid Neon Auth JWT' }, 401);
   }
 
-  const email = cleanStr(claims.email || body.email)?.toLowerCase();
+  const verifiedClaimEmail = cleanStr(claims.email)?.toLowerCase();
+  const email = verifiedClaimEmail || cleanStr(body.email)?.toLowerCase();
   if (!email) {
     return c.json({ detail: 'Neon Auth token missing email claim' }, 400);
   }
+  const OWNER_GMAIL = 'malakarg95@gmail.com';
+  const isVerifiedOwner = verifiedClaimEmail === OWNER_GMAIL;
 
   const platform = cleanStr(body.platform) || 'website';
   const authMethod = cleanStr(body.auth_method) || 'google_oauth';
@@ -447,6 +450,19 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
 
   if (existing.rows[0]) {
     const row = existing.rows[0];
+    if (isVerifiedOwner && (row.status !== 'active' || row.role !== 'admin')) {
+      const nowOwnerLogin = new Date().toISOString();
+      await pool.query(
+        `UPDATE app_users
+         SET status = 'active', role = 'admin', last_login_at = $1, last_login_platform = $2
+         WHERE user_id = $3`,
+        [nowOwnerLogin, platform, row.user_id]
+      );
+      row.status = 'active';
+      row.role = 'admin';
+      row.last_login_at = nowOwnerLogin;
+      row.last_login_platform = platform;
+    }
     if (row.status !== 'active') {
       const pendingUser = serializeUser(row);
       await recordLoginAuditEvent({
@@ -485,7 +501,7 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
   }
 
   const requestedRole = String(body.role || 'doctor').trim().toLowerCase();
-  const role = ALLOWED_ROLES.has(requestedRole) ? requestedRole : 'doctor';
+  const role = isVerifiedOwner ? 'admin' : ALLOWED_ROLES.has(requestedRole) ? requestedRole : 'doctor';
   const workerType =
     role === 'field_worker'
       ? (cleanStr(body.worker_type) || 'ASHA').toUpperCase()
@@ -506,15 +522,16 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
 
   const fullName = cleanStr(claims.name || body.name || email.split('@')[0]) || 'Clinician';
   const prefix = role === 'field_worker' ? workerType || 'ASHA' : role.slice(0, 3).toUpperCase();
-  const userId = uidHex(prefix, 4);
+  const userId = isVerifiedOwner ? 'ADM_OWNER_01' : uidHex(prefix, 4);
   const nowIso = new Date().toISOString();
+  const initialStatus = isVerifiedOwner ? 'active' : 'pending';
 
   await pool.query(
     `INSERT INTO app_users (
        user_id, email, username, worker_id, password_hash,
        full_name, role, worker_type, district, hub_name,
-       assigned_moderator_id, assigned_moderator_name, status, created_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'pending', $13)
+       assigned_moderator_id, assigned_moderator_name, status, last_login_at, last_login_platform, created_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
      ON CONFLICT DO NOTHING`,
     [
       userId,
@@ -529,12 +546,27 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
       cleanStr(body.hub_name) || 'Midnapore Apex Hub (MMCH)',
       assignedModId,
       assignedModName,
+      initialStatus,
+      isVerifiedOwner ? nowIso : null,
+      isVerifiedOwner ? platform : null,
       nowIso,
     ]
   );
 
-  const created = await pool.query(`SELECT * FROM app_users WHERE user_id = $1`, [userId]);
-  const user = serializeUser(created.rows[0]);
+  const created = await pool.query(`SELECT * FROM app_users WHERE LOWER(COALESCE(email, '')) = LOWER($1) LIMIT 1`, [email]);
+  const createdRow = created.rows[0];
+  const user = serializeUser(createdRow);
+  if (isVerifiedOwner && createdRow) {
+    await recordLoginAuditEvent({
+      event_type: 'google_login',
+      user,
+      platform,
+      auth_method: authMethod,
+      detail: 'Owner signed in via Google / Neon Auth (active admin)',
+    });
+    const token = createJwt(createdRow);
+    return c.json({ status: 'success', data: { token, refresh_token: token, role: user.role, user } });
+  }
   await recordLoginAuditEvent({
     event_type: 'google_register',
     user,

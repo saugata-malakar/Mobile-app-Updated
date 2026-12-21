@@ -23,8 +23,6 @@ import {
   neonSignUpEmail,
 } from '../lib/neonAuth';
 
-const GOOGLE_SHEET_URL =
-  'https://docs.google.com/spreadsheets/d/1xO54X9a0wVMH1KKlCvtdRdB46x0ydIWXIZ-dnpwgdhk/edit?usp=drivesdk';
 const PENDING_GOOGLE_KEY = 'dc_pending_google_oauth';
 
 const ROLES = [
@@ -1066,6 +1064,20 @@ export default function DoctorLogin() {
             </div>
           ) : mode === 'login' ? (
             <div className="space-y-5">
+              <div className="p-3 rounded-xl bg-blue-950/35 border border-blue-700/40 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-blue-200 leading-snug">
+                  <strong>Using your own Email ID?</strong> Enter your email &amp; password below, use{' '}
+                  <strong>Continue with Google</strong>, or create an account in <strong>Register</strong> /{' '}
+                  <strong>Neon Email Auth</strong> — once verified you can immediately add Patient &amp; Screening data.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => { setIdentifier(''); setPassword(''); setErrorMsg(''); }}
+                  className="px-2.5 py-1 rounded-lg bg-[#162347] hover:bg-[#1E2F5E] border border-[#2A3F75] text-[11px] font-bold text-sky-300 shrink-0"
+                >
+                  ✉️ Clear &amp; Type My Email ID
+                </button>
+              </div>
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -1169,7 +1181,7 @@ export default function DoctorLogin() {
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5">
-                    Email Address
+                    Email Address (Use Your Own Email ID)
                   </label>
                   <input
                     type="email"
@@ -1341,17 +1353,7 @@ export default function DoctorLogin() {
 
         <div className="mt-5 text-center text-slate-500 text-[11px] space-y-0.5">
           <p>Indian Institute of Technology Kharagpur · Center for Healthcare Informatics</p>
-          <p>
-            Midnapore Medical College & Hospital · DPDP Act 2023 Statutory Standard ·{' '}
-            <a
-              href={GOOGLE_SHEET_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="text-slate-400 hover:text-blue-400 underline"
-            >
-              Admin Login Audit Sheet
-            </a>
-          </p>
+          <p>Midnapore Medical College & Hospital · DPDP Act 2023 Statutory Standard</p>
         </div>
       </div>
     </div>
