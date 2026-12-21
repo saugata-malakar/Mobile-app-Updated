@@ -21,6 +21,7 @@ export interface UserProfile {
   specialization?: string;
   assignedModeratorId?: string;
   assignedModeratorName?: string;
+  profilePrefs?: Record<string, any>;
   status?: 'pending' | 'active' | 'rejected' | 'suspended' | string;
   isActive?: boolean;
 }

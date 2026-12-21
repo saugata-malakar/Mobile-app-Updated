@@ -84,6 +84,11 @@ export default function PatientProfileScreen({navigation}: {navigation: Nav}) {
             {profile.fullName} · {profile.phone}
           </Text>
         )}
+        <TouchableOpacity
+          style={styles.btn}
+          onPress={() => navigation.navigate('ProfileSettings')}>
+          <Text style={styles.btnText}>Edit Care Profile &amp; District (Paschim Medinipur)</Text>
+        </TouchableOpacity>
         <TouchableOpacity onPress={() => navigation.goBack()}>
           <Text style={styles.link}>Close</Text>
         </TouchableOpacity>

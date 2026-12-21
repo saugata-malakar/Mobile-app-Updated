@@ -52,6 +52,7 @@ import ModeratorHomeScreen from '../screens/moderator/ModeratorHomeScreen';
 import ModeratorReviewScreen from '../screens/moderator/ModeratorReviewScreen';
 import AdminHomeScreen from '../screens/admin/AdminHomeScreen';
 import PatientDetailsForm from '../screens/shared/PatientDetailsForm';
+import ProfileSettingsScreen from '../screens/shared/ProfileSettingsScreen';
 import ThreePhotoCapture from '../screens/shared/ThreePhotoCapture';
 import ReviewAndSubmitScreen from '../screens/shared/ReviewAndSubmitScreen';
 import SubmissionResultScreen from '../screens/shared/SubmissionResultScreen';
@@ -98,6 +99,7 @@ export type RootStackParamList = {
   ModeratorHome: undefined;
   ModeratorReview: {submission: SubmissionRecord};
   AdminHome: undefined;
+  ProfileSettings: undefined;
   PatientDetailsForm: {
     role: AppRole;
     isFollowup?: boolean;
@@ -288,6 +290,7 @@ export default function RootNavigator() {
         <Stack.Screen name="ModeratorHome" component={ModeratorHomeScreen} />
         <Stack.Screen name="ModeratorReview" component={ModeratorReviewScreen} />
         <Stack.Screen name="AdminHome" component={AdminHomeScreen} />
+        <Stack.Screen name="ProfileSettings" component={ProfileSettingsScreen} />
         <Stack.Screen name="PatientDetailsForm" component={PatientDetailsForm} />
         <Stack.Screen name="ThreePhotoCapture" component={ThreePhotoCapture} />
         <Stack.Screen name="ReportUpload" component={ReportUploadScreen} />

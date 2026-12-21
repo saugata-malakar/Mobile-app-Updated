@@ -129,7 +129,7 @@ export default function PortalLoginScreen() {
   const [phone, setPhone] = useState('');
   const [usernameOrWorkerId, setUsernameOrWorkerId] = useState('');
   const [workerType, setWorkerType] = useState<WorkerType>('ASHA');
-  const [district, setDistrict] = useState('');
+  const [district, setDistrict] = useState('Paschim Medinipur');
   const [hubOption, setHubOption] = useState(HUB_OPTIONS[0]);
   const [customHubName, setCustomHubName] = useState('');
   const [hubPickerOpen, setHubPickerOpen] = useState(false);
@@ -263,7 +263,7 @@ export default function PortalLoginScreen() {
     try {
       const resolvedHub =
         (hubOption === 'Other' ? customHubName.trim() : hubOption) ||
-        'Midnapore Apex Hub';
+        'Midnapore Apex Hub (MMCH)';
       const result = await registerUserV4({
         fullName: fullName.trim(),
         email: email.trim() || undefined,
@@ -273,7 +273,7 @@ export default function PortalLoginScreen() {
         password,
         role: selectedRole,
         workerType: selectedRole === 'field_worker' ? workerType : undefined,
-        district: district.trim() || undefined,
+        district: district.trim() || 'Paschim Medinipur',
         hubName: resolvedHub,
         assignedModeratorId:
           selectedRole === 'field_worker'
@@ -599,6 +599,17 @@ export default function PortalLoginScreen() {
                 />
 
                 <Text style={[styles.label, {marginTop: 10}]}>
+                  District / Block *
+                </Text>
+                <TextInput
+                  value={district}
+                  onChangeText={setDistrict}
+                  placeholder="Paschim Medinipur"
+                  placeholderTextColor="rgba(148,163,184,0.75)"
+                  style={styles.input}
+                />
+
+                <Text style={[styles.label, {marginTop: 10}]}>
                   Hospital / Health Hub Center *
                 </Text>
                 <TouchableOpacity
@@ -645,15 +656,6 @@ export default function PortalLoginScreen() {
                         );
                       })}
                     </View>
-
-                    <Text style={[styles.label, {marginTop: 10}]}>District</Text>
-                    <TextInput
-                      value={district}
-                      onChangeText={setDistrict}
-                      placeholder="e.g. Paschim Medinipur"
-                      placeholderTextColor="rgba(148,163,184,0.75)"
-                      style={styles.input}
-                    />
 
                     <View style={styles.modLabelRow}>
                       <Text style={[styles.label, {marginTop: 10, marginBottom: 0}]}>

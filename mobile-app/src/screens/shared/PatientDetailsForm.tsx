@@ -92,7 +92,9 @@ export default function PatientDetailsForm({navigation, route}: Props) {
       ? String(existing?.blood_sugar ?? existing?.patient_blood_sugar)
       : '',
   );
-  const [district, setDistrict] = useState(existing?.district || '');
+  const [district, setDistrict] = useState(
+    existing?.district || 'Paschim Medinipur',
+  );
   const existingComorbidities = Array.isArray(existing?.patient_comorbidities)
     ? existing.patient_comorbidities
     : Array.isArray(existing?.comorbidities)

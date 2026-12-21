@@ -141,9 +141,16 @@ export default function ModeratorHomeScreen({navigation}: Props) {
               <Text style={styles.subName}>Signed in as {user.fullName}</Text>
             ) : null}
           </View>
-          <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
-            <Text style={styles.logoutText}>Sign Out</Text>
-          </TouchableOpacity>
+          <View style={styles.topActions}>
+            <TouchableOpacity
+              style={styles.profileBtn}
+              onPress={() => navigation.navigate('ProfileSettings')}>
+              <Text style={styles.profileBtnText}>👤 Profile</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
+              <Text style={styles.logoutText}>Sign Out</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Stats Card */}
@@ -431,6 +438,16 @@ const styles = StyleSheet.create({
   },
   title: {fontSize: 23, fontWeight: '900', color: V4_COLORS.text, marginTop: 2},
   subName: {fontSize: 12, color: V4_COLORS.mutedText, marginTop: 2},
+  topActions: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  profileBtn: {
+    backgroundColor: 'rgba(37, 99, 235, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(96, 165, 250, 0.45)',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  profileBtnText: {color: '#93C5FD', fontWeight: '800', fontSize: 12},
   logoutBtn: {
     backgroundColor: 'rgba(239, 68, 68, 0.16)',
     borderWidth: 1,

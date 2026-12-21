@@ -167,6 +167,20 @@ export function decodeJwt(token: string): Record<string, any> | null {
 }
 
 export function serializeUser(row: Record<string, any>): Record<string, any> {
+  let profilePrefs: Record<string, any> = {};
+  if (row.profile_prefs) {
+    try {
+      const parsed =
+        typeof row.profile_prefs === 'string'
+          ? JSON.parse(row.profile_prefs)
+          : row.profile_prefs;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        profilePrefs = parsed;
+      }
+    } catch {
+      profilePrefs = {};
+    }
+  }
   return {
     user_id: row.user_id,
     email: row.email ?? null,
@@ -177,11 +191,12 @@ export function serializeUser(row: Record<string, any>): Record<string, any> {
     name: row.full_name,
     role: row.role,
     worker_type: row.worker_type ?? null,
-    district: row.district ?? null,
-    hub_name: row.hub_name || 'Midnapore Apex Hub',
+    district: row.district || 'Paschim Medinipur',
+    hub_name: row.hub_name || 'Midnapore Apex Hub (MMCH)',
     specialization: row.specialization ?? null,
     assigned_moderator_id: row.assigned_moderator_id ?? null,
     assigned_moderator_name: row.assigned_moderator_name ?? null,
+    profile_prefs: profilePrefs,
     status: row.status || 'active',
     created_at: row.created_at,
   };
@@ -210,9 +225,13 @@ export async function ensureSchema(): Promise<void> {
             specialization TEXT,
             assigned_moderator_id TEXT,
             assigned_moderator_name TEXT,
+            profile_prefs TEXT,
             status TEXT DEFAULT 'active',
             created_at TEXT
           )
+        `);
+        await client.query(`
+          ALTER TABLE app_users ADD COLUMN IF NOT EXISTS profile_prefs TEXT
         `);
         await client.query(`
           CREATE TABLE IF NOT EXISTS workflow_submissions (
@@ -337,7 +356,7 @@ export async function ensureSchema(): Promise<void> {
             ['ICDS_WB_0010', 'icds@demo.in', '9831000003', 'icds001', 'ICDS_WB_0010', 'icds123', 'Ananya Das', 'field_worker', 'ICDS', 'Jhargram', null],
             ['CHO_WB_0015', 'cho@demo.in', '9831000006', 'cho001', 'CHO_WB_0015', 'cho123', 'Subhamita Pal', 'field_worker', 'CHO', 'Purba Medinipur', null],
             ['MOD_MMCH_01', 'moderator@demo.in', '9831000004', 'mod001', 'MOD_MMCH_01', 'mod123', 'Priya Banerjee', 'moderator', null, 'Paschim Medinipur', null],
-            ['ADMIN_MMCH_01', 'admin@hospital.in', '9831000005', 'admin', 'ADMIN_MMCH_01', 'admin123', 'Hospital System Admin', 'admin', null, 'Kharagpur', null],
+            ['ADMIN_MMCH_01', 'admin@hospital.in', '9831000005', 'admin', 'ADMIN_MMCH_01', 'admin123', 'Hospital System Admin', 'admin', null, 'Paschim Medinipur', null],
             ['PAT_KGP_01', 'patient@demo.in', '9831000007', 'patient', 'PAT_KGP_01', 'patient123', 'Ramesh Chandra Sen', 'patient', null, 'Paschim Medinipur', null],
           ];
           for (const [uid, email, phone, uname, wid, pw, fname, role, wtype, dist, spec] of demos) {

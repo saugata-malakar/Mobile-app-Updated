@@ -12,6 +12,13 @@ export default function Layout({ doctor, children }) {
 
   useEffect(() => subscribePwaState(setPwaState), []);
 
+  const [, setProfileTick] = useState(0);
+  useEffect(() => {
+    const onUpdate = () => setProfileTick((v) => v + 1);
+    window.addEventListener('arogya-profile-updated', onUpdate);
+    return () => window.removeEventListener('arogya-profile-updated', onUpdate);
+  }, []);
+
   const storedUser = getStoredUser();
   const currentRole = (storedUser?.role || localStorage.getItem('user_role') || 'doctor').toLowerCase();
   const workerType = storedUser?.worker_type || localStorage.getItem('worker_type') || '';
@@ -241,8 +248,8 @@ export default function Layout({ doctor, children }) {
               {roleTitle}
             </span>
             <span className="text-slate-500 text-xs hidden sm:inline">|</span>
-            <span className="text-slate-400 text-xs hidden sm:inline truncate max-w-[260px] md:max-w-none">
-              {storedUser?.hub_name || 'Midnapore Apex Hub'} · {displayName || 'Active Session'}
+            <span className="text-slate-400 text-xs hidden sm:inline truncate max-w-[300px] md:max-w-none">
+              {storedUser?.hub_name || 'Midnapore Apex Hub (MMCH)'} · {storedUser?.district || 'Paschim Medinipur'} · {displayName || 'Active Session'}
             </span>
           </div>
 

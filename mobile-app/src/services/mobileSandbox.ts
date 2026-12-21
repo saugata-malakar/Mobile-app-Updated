@@ -30,6 +30,10 @@ interface SandboxState {
   rates: Record<string, number>;
 }
 
+interface StoredUserWithPrefs extends StoredUserRecord {
+  profile_prefs?: Record<string, any>;
+}
+
 const DEFAULT_RATES: Record<string, number> = {
   doctor_direct: 80,
   doctor_helper: 20,
@@ -133,8 +137,8 @@ const SEEDED_USERS: StoredUserRecord[] = [
     password: 'admin123',
     full_name: 'Hospital System Admin',
     role: 'admin',
-    district: 'Kharagpur',
-    hub_name: 'IIT Kharagpur — BC Roy Technology Hospital',
+    district: 'Paschim Medinipur',
+    hub_name: 'Midnapore Apex Hub (MMCH)',
     status: 'active',
     is_active: true,
     created_at: '2026-10-01T09:20:00.000Z',
@@ -403,6 +407,70 @@ export async function sandboxGetUserByToken(token: string): Promise<any | null> 
   const uidPart = token.replace(/^offline_jwt_/, '');
   const u = state.users.find(x => x.user_id === uidPart);
   return u ? sanitizeUser(u) : null;
+}
+
+export async function sandboxUpdateMyProfile(
+  token: string,
+  payload: Record<string, any>,
+): Promise<any | null> {
+  const state = await loadState();
+  const uidPart = (token || '').replace(/^offline_jwt_/, '');
+  const idx = state.users.findIndex(x => x.user_id === uidPart);
+  if (idx < 0) {
+    return null;
+  }
+  const existing = state.users[idx] as StoredUserWithPrefs;
+  const mergedPrefs = {
+    ...(existing.profile_prefs || {}),
+    ...(payload.profile_prefs && typeof payload.profile_prefs === 'object'
+      ? payload.profile_prefs
+      : {}),
+  };
+  let nextModName = existing.assigned_moderator_name;
+  const nextModId =
+    existing.role === 'field_worker' && payload.assigned_moderator_id !== undefined
+      ? payload.assigned_moderator_id || undefined
+      : existing.assigned_moderator_id;
+  if (existing.role === 'field_worker' && nextModId) {
+    const mod = state.users.find(u => u.user_id === nextModId);
+    if (mod) {
+      nextModName = mod.full_name || 'Moderator';
+    }
+  } else if (
+    existing.role === 'field_worker' &&
+    payload.assigned_moderator_id === ''
+  ) {
+    nextModName = undefined;
+  }
+
+  const updated: StoredUserWithPrefs = {
+    ...existing,
+    full_name: payload.full_name?.trim() || existing.full_name,
+    phone:
+      payload.phone !== undefined
+        ? payload.phone?.trim() || ''
+        : existing.phone,
+    district:
+      payload.district?.trim() || existing.district || 'Paschim Medinipur',
+    hub_name:
+      payload.hub_name?.trim() ||
+      existing.hub_name ||
+      'Midnapore Apex Hub (MMCH)',
+    specialization:
+      payload.specialization !== undefined
+        ? payload.specialization?.trim() || ''
+        : existing.specialization,
+    worker_type:
+      existing.role === 'field_worker' && payload.worker_type
+        ? String(payload.worker_type).toUpperCase()
+        : existing.worker_type,
+    assigned_moderator_id: nextModId,
+    assigned_moderator_name: nextModName,
+    profile_prefs: mergedPrefs,
+  };
+  state.users[idx] = updated;
+  await saveState(state);
+  return sanitizeUser(updated);
 }
 
 // ── Submissions & Photos ─────────────────────────────────────────────────────

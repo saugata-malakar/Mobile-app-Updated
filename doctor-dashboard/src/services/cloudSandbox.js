@@ -319,6 +319,54 @@ export function sandboxLogin(identifier, password) {
   };
 }
 
+export function sandboxUpdateMyProfile(payload = {}) {
+  const cu = currentSessionUser();
+  const users = getUsers();
+  const idx = users.findIndex((u) => u.user_id === cu.user_id);
+  const existing = idx >= 0 ? users[idx] : { ...cu };
+  const mergedPrefs = {
+    ...(existing.profile_prefs && typeof existing.profile_prefs === 'object' ? existing.profile_prefs : {}),
+    ...(payload.profile_prefs && typeof payload.profile_prefs === 'object' ? payload.profile_prefs : {}),
+  };
+  let nextModName = existing.assigned_moderator_name || null;
+  const nextModId =
+    existing.role === 'field_worker' && payload.assigned_moderator_id !== undefined
+      ? payload.assigned_moderator_id || null
+      : existing.assigned_moderator_id || null;
+  if (existing.role === 'field_worker' && nextModId) {
+    const modUser = users.find((u) => u.user_id === nextModId);
+    if (modUser) nextModName = modUser.full_name;
+  } else if (existing.role === 'field_worker' && payload.assigned_moderator_id === '') {
+    nextModName = null;
+  }
+
+  const updated = {
+    ...existing,
+    full_name: payload.full_name?.trim() || existing.full_name,
+    phone: payload.phone !== undefined ? payload.phone?.trim() || '' : existing.phone,
+    district: payload.district?.trim() || existing.district || 'Paschim Medinipur',
+    hub_name: payload.hub_name?.trim() || existing.hub_name || 'Midnapore Apex Hub (MMCH)',
+    specialization:
+      payload.specialization !== undefined ? payload.specialization?.trim() || '' : existing.specialization,
+    worker_type:
+      existing.role === 'field_worker' && payload.worker_type
+        ? String(payload.worker_type).toUpperCase()
+        : existing.worker_type,
+    assigned_moderator_id: nextModId,
+    assigned_moderator_name: nextModName,
+    profile_prefs: mergedPrefs,
+  };
+  if (idx >= 0) {
+    users[idx] = updated;
+    writeJson(KEY_USERS, users);
+  }
+  const safe = {
+    ...sanitizeUser(updated),
+    profile_prefs: mergedPrefs,
+  };
+  return safe;
+}
+
 export function sandboxCreateSubmission(payload) {
   const cu = currentSessionUser();
   const users = getUsers();

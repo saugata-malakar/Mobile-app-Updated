@@ -104,7 +104,7 @@ authRoutes.post('/api/v1/auth/register', async (c) => {
   if (!workerId) workerId = userId;
 
   const district = cleanStr(body.district) || 'Paschim Medinipur';
-  const hubName = cleanStr(body.hub_name) || 'Midnapore Apex Hub';
+  const hubName = cleanStr(body.hub_name) || 'Midnapore Apex Hub (MMCH)';
   const specialization = cleanStr(body.specialization);
   const nowIso = new Date().toISOString();
   const requestedModId = cleanStr(body.assigned_moderator_id);
@@ -252,6 +252,91 @@ authRoutes.get('/api/v1/auth/me', async (c) => {
   return c.json({ status: 'success', data: user });
 });
 
+async function handleUpdateMyProfile(c: any) {
+  const { user, error } = await requireUser(c.req.header('authorization'));
+  if (error || !user) return c.json({ detail: error?.detail || 'Unauthorized' }, (error?.status || 401) as any);
+
+  const body = await c.req.json().catch(() => ({}));
+  const nextFullName = cleanStr(body.full_name ?? body.name) || user.full_name;
+  const nextPhone = body.phone !== undefined ? cleanStr(body.phone) : user.phone;
+  const nextDistrict = cleanStr(body.district) || user.district || 'Paschim Medinipur';
+  const nextHubName = cleanStr(body.hub_name) || user.hub_name || 'Midnapore Apex Hub (MMCH)';
+  const nextSpecialization =
+    body.specialization !== undefined ? cleanStr(body.specialization) : user.specialization;
+
+  let nextWorkerType = user.worker_type ?? null;
+  if (user.role === 'field_worker' && body.worker_type !== undefined) {
+    const cand = cleanStr(body.worker_type)?.toUpperCase();
+    if (cand && !ALLOWED_WORKER_TYPES.has(cand)) {
+      return c.json({ detail: 'worker_type must be ASHA, ICDS, or CHO' }, 400);
+    }
+    if (cand) nextWorkerType = cand;
+  }
+
+  let nextModId = user.assigned_moderator_id ?? null;
+  let nextModName = user.assigned_moderator_name ?? null;
+  if (user.role === 'field_worker' && body.assigned_moderator_id !== undefined) {
+    const reqMod = cleanStr(body.assigned_moderator_id);
+    if (!reqMod) {
+      nextModId = null;
+      nextModName = null;
+    } else {
+      const modRes = await pool.query(
+        `SELECT user_id, full_name FROM app_users WHERE LOWER(user_id) = LOWER($1) AND role = 'moderator' LIMIT 1`,
+        [reqMod]
+      );
+      if (!modRes.rows[0]) {
+        return c.json({ detail: 'Selected Moderator was not found' }, 400);
+      }
+      nextModId = modRes.rows[0].user_id;
+      nextModName = modRes.rows[0].full_name;
+    }
+  }
+
+  const basePrefs =
+    user.profile_prefs && typeof user.profile_prefs === 'object' ? user.profile_prefs : {};
+  const incomingPrefs =
+    body.profile_prefs && typeof body.profile_prefs === 'object' && !Array.isArray(body.profile_prefs)
+      ? body.profile_prefs
+      : {};
+  const mergedPrefs = { ...basePrefs, ...incomingPrefs };
+
+  await pool.query(
+    `UPDATE app_users
+     SET full_name = $1,
+         phone = $2,
+         district = $3,
+         hub_name = $4,
+         specialization = $5,
+         worker_type = $6,
+         assigned_moderator_id = $7,
+         assigned_moderator_name = $8,
+         profile_prefs = $9
+     WHERE user_id = $10`,
+    [
+      nextFullName,
+      nextPhone,
+      nextDistrict,
+      nextHubName,
+      nextSpecialization,
+      nextWorkerType,
+      nextModId,
+      nextModName,
+      JSON.stringify(mergedPrefs),
+      user.user_id,
+    ]
+  );
+
+  const updatedRes = await pool.query(`SELECT * FROM app_users WHERE user_id = $1 LIMIT 1`, [
+    user.user_id,
+  ]);
+  const updatedUser = serializeUser(updatedRes.rows[0]);
+  return c.json({ status: 'success', data: updatedUser });
+}
+
+authRoutes.patch('/api/v1/auth/me', handleUpdateMyProfile);
+authRoutes.put('/api/v1/auth/profile', handleUpdateMyProfile);
+
 authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const neonToken = cleanStr(body.neon_token) ||
@@ -315,7 +400,7 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
       fullName,
       role,
       cleanStr(body.district) || 'Paschim Medinipur',
-      cleanStr(body.hub_name) || 'Midnapore Apex Hub',
+      cleanStr(body.hub_name) || 'Midnapore Apex Hub (MMCH)',
       nowIso,
     ]
   );

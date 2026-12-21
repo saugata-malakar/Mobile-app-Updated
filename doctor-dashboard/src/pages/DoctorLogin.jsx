@@ -445,9 +445,9 @@ export default function DoctorLogin() {
         password: regPassword,
         role: selectedRole.id,
         worker_type: selectedRole.id === 'field_worker' ? workerType : undefined,
-        district: selectedRole.id === 'field_worker' ? district.trim() : undefined,
+        district: district.trim() || 'Paschim Medinipur',
         hub_name:
-          (hubOption === 'Other' ? customHubName.trim() : hubOption) || 'Midnapore Apex Hub',
+          (hubOption === 'Other' ? customHubName.trim() : hubOption) || 'Midnapore Apex Hub (MMCH)',
         assigned_moderator_id:
           selectedRole.id === 'field_worker' ? assignedModeratorId || undefined : undefined,
         specialization: selectedRole.id === 'doctor' ? specialization.trim() : undefined,
@@ -973,7 +973,20 @@ export default function DoctorLogin() {
                   />
                 </div>
 
-                <div className="sm:col-span-2">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5">
+                    District / Block *
+                  </label>
+                  <input
+                    type="text"
+                    value={district}
+                    onChange={(e) => setDistrict(e.target.value)}
+                    placeholder="Paschim Medinipur"
+                    className="w-full px-3.5 py-2.5 bg-[#0C152E] border border-[#253966] text-white rounded-lg placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500 text-xs"
+                  />
+                </div>
+
+                <div>
                   <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5">
                     Hospital / Health Hub Center *
                   </label>
@@ -1002,7 +1015,7 @@ export default function DoctorLogin() {
 
                 {selectedRole.id === 'field_worker' && (
                   <>
-                    <div>
+                    <div className="sm:col-span-2">
                       <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5">
                         Field Worker Type *
                       </label>
@@ -1015,18 +1028,6 @@ export default function DoctorLogin() {
                         <option value="ICDS">ICDS (Anganwadi / Child Development)</option>
                         <option value="CHO">CHO (Community Health Officer)</option>
                       </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5">
-                        District / Block
-                      </label>
-                      <input
-                        type="text"
-                        value={district}
-                        onChange={(e) => setDistrict(e.target.value)}
-                        placeholder="e.g. Paschim Medinipur"
-                        className="w-full px-3.5 py-2.5 bg-[#0C152E] border border-[#253966] text-white rounded-lg placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500 text-xs"
-                      />
                     </div>
                     <div className="sm:col-span-2">
                       <div className="flex items-center justify-between mb-1.5">

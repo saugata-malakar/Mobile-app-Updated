@@ -758,96 +758,181 @@ export default function DoctorCommandHubScreen() {
         ═══════════════════════════════════════════════════════════════════ */}
         {activeTab === 'care_preferences' && (
           <View style={styles.viewContainer}>
-            <View style={styles.commandBanner}>
-              <Text style={styles.deptLabel}>SYSTEM & PRACTICE MANAGEMENT</Text>
-              <Text style={styles.commandTitle}>Hospital & Practitioner Settings</Text>
-              <Text style={styles.commandSubtitle}>
-                Configure departmental triage thresholds, notification channels, and DPDP Act data rights.
-              </Text>
-            </View>
-
-            {/* Hospital & Department Affiliation */}
-            <View style={styles.card}>
-              <Text style={styles.cardHeaderTitle}>HOSPITAL & DEPARTMENT AFFILIATION</Text>
-              <View style={styles.modalField}>
-                <Text style={styles.modalFieldLabel}>Hospital Institution:</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  value="Midnapore Medical College & Hospital (MMCH)"
-                  editable={false}
-                />
-              </View>
-              <View style={styles.modalField}>
-                <Text style={styles.modalFieldLabel}>Clinical Department:</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  value="Department of Diabetology & Podiatric Surgery"
-                  editable={false}
-                />
-              </View>
-              <View style={styles.modalField}>
-                <Text style={styles.modalFieldLabel}>Preferred Language:</Text>
-                <View style={styles.langPillsRow}>
-                  {['English', 'বাংলা (Bengali)', 'हिन्दी (Hindi)'].map(l => (
-                    <TouchableOpacity
-                      key={l}
-                      style={[styles.filterPill, selectedLang === l && styles.filterPillActive]}
-                      onPress={() => setSelectedLang(l)}>
-                      <Text style={[styles.filterPillText, selectedLang === l && styles.filterPillTextActive]}>
-                        {l}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
+            {currentRole === 'patient' ? (
+              <>
+                <View style={styles.commandBanner}>
+                  <Text style={styles.deptLabel}>PATIENT CARE PREFERENCES</Text>
+                  <Text style={styles.commandTitle}>My Care Profile &amp; Preferences</Text>
+                  <Text style={styles.commandSubtitle}>
+                    Default District: Paschim Medinipur · Manage reminders, language, and teleconsult SMS alerts synced across Website &amp; APK.
+                  </Text>
+                  <TouchableOpacity
+                    style={[styles.bigCaptureBtn, { marginTop: 10 }]}
+                    onPress={() => navigation.navigate('ProfileSettings')}>
+                    <Text style={styles.bigCaptureBtnText}>👤 Open Synced Care Profile &amp; Settings</Text>
+                  </TouchableOpacity>
                 </View>
-              </View>
-            </View>
 
-            {/* Clinical Escalation & Dispatch */}
-            <View style={styles.card}>
-              <Text style={styles.cardHeaderTitle}>CLINICAL ESCALATION & DISPATCH</Text>
-
-              <View style={styles.switchRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.switchLabel}>SMS Alerts on RED Triage</Text>
-                  <Text style={styles.patDetails}>Immediate SMS notification for ulcer enlargement or osteitis</Text>
+                <View style={styles.card}>
+                  <Text style={styles.cardHeaderTitle}>CARE HUB &amp; TERRITORY</Text>
+                  <View style={styles.modalField}>
+                    <Text style={styles.modalFieldLabel}>Primary District:</Text>
+                    <TextInput
+                      style={styles.modalInput}
+                      value="Paschim Medinipur"
+                      editable={false}
+                    />
+                  </View>
+                  <View style={styles.modalField}>
+                    <Text style={styles.modalFieldLabel}>Attached Health Hub:</Text>
+                    <TextInput
+                      style={styles.modalInput}
+                      value={profile.facility || 'Midnapore Apex Hub (MMCH)'}
+                      editable={false}
+                    />
+                  </View>
+                  <View style={styles.modalField}>
+                    <Text style={styles.modalFieldLabel}>Preferred Language:</Text>
+                    <View style={styles.langPillsRow}>
+                      {['English', 'বাংলা (Bengali)', 'हिन्दी (Hindi)'].map(l => (
+                        <TouchableOpacity
+                          key={l}
+                          style={[styles.filterPill, selectedLang === l && styles.filterPillActive]}
+                          onPress={() => setSelectedLang(l)}>
+                          <Text style={[styles.filterPillText, selectedLang === l && styles.filterPillTextActive]}>
+                            {l}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </View>
                 </View>
-                <Switch
-                  value={smsAlertsEnabled}
-                  onValueChange={setSmsAlertsEnabled}
-                  trackColor={{ false: '#334155', true: BLUE_BTN }}
-                />
-              </View>
 
-              <View style={styles.switchRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.switchLabel}>Daily Morning Clinical Digest</Text>
-                  <Text style={styles.patDetails}>Summary of overnight field captures and healing trajectories</Text>
+                <View style={styles.card}>
+                  <Text style={styles.cardHeaderTitle}>CARE &amp; REMINDER ALERTS</Text>
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.switchLabel}>Wound Dressing &amp; Blood Sugar Reminders</Text>
+                      <Text style={styles.patDetails}>Get timely alerts for scheduled dressing changes</Text>
+                    </View>
+                    <Switch
+                      value={smsAlertsEnabled}
+                      onValueChange={setSmsAlertsEnabled}
+                      trackColor={{ false: '#334155', true: BLUE_BTN }}
+                    />
+                  </View>
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.switchLabel}>Doctor Teleconsult Link SMS Alerts</Text>
+                      <Text style={styles.patDetails}>Receive prescription &amp; video consult links via phone/SMS</Text>
+                    </View>
+                    <Switch
+                      value={emailDigestsEnabled}
+                      onValueChange={setEmailDigestsEnabled}
+                      trackColor={{ false: '#334155', true: BLUE_BTN }}
+                    />
+                  </View>
                 </View>
-                <Switch
-                  value={emailDigestsEnabled}
-                  onValueChange={setEmailDigestsEnabled}
-                  trackColor={{ false: '#334155', true: BLUE_BTN }}
-                />
-              </View>
-
-              <View style={styles.switchRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.switchLabel}>Auto-Escalate Unacknowledged Alerts</Text>
-                  <Text style={styles.patDetails}>Escalate RED alerts to On-Call Diabetologist after 4 hours</Text>
+              </>
+            ) : (
+              <>
+                <View style={styles.commandBanner}>
+                  <Text style={styles.deptLabel}>SYSTEM &amp; PRACTICE MANAGEMENT</Text>
+                  <Text style={styles.commandTitle}>Hospital &amp; Practitioner Settings</Text>
+                  <Text style={styles.commandSubtitle}>
+                    Configure departmental triage thresholds, notification channels, and DPDP Act data rights.
+                  </Text>
+                  <TouchableOpacity
+                    style={[styles.bigCaptureBtn, { marginTop: 10 }]}
+                    onPress={() => navigation.navigate('ProfileSettings')}>
+                    <Text style={styles.bigCaptureBtnText}>👤 Edit Synced Role Profile (Neon Postgres)</Text>
+                  </TouchableOpacity>
                 </View>
-                <Switch
-                  value={autoEscalateEnabled}
-                  onValueChange={setAutoEscalateEnabled}
-                  trackColor={{ false: '#334155', true: BLUE_BTN }}
-                />
-              </View>
 
-              <TouchableOpacity
-                style={styles.bigCaptureBtn}
-                onPress={() => Alert.alert('Settings Saved', 'Practice profile and department affiliation saved successfully.')}>
-                <Text style={styles.bigCaptureBtnText}>Save Practice Profile & Department Affiliation</Text>
-              </TouchableOpacity>
-            </View>
+                {/* Hospital & Department Affiliation */}
+                <View style={styles.card}>
+                  <Text style={styles.cardHeaderTitle}>HOSPITAL &amp; DEPARTMENT AFFILIATION</Text>
+                  <View style={styles.modalField}>
+                    <Text style={styles.modalFieldLabel}>Hospital Institution:</Text>
+                    <TextInput
+                      style={styles.modalInput}
+                      value="Midnapore Medical College & Hospital (MMCH)"
+                      editable={false}
+                    />
+                  </View>
+                  <View style={styles.modalField}>
+                    <Text style={styles.modalFieldLabel}>Clinical Department:</Text>
+                    <TextInput
+                      style={styles.modalInput}
+                      value="Department of Diabetology & Podiatric Surgery"
+                      editable={false}
+                    />
+                  </View>
+                  <View style={styles.modalField}>
+                    <Text style={styles.modalFieldLabel}>Preferred Language:</Text>
+                    <View style={styles.langPillsRow}>
+                      {['English', 'বাংলা (Bengali)', 'हिन्दी (Hindi)'].map(l => (
+                        <TouchableOpacity
+                          key={l}
+                          style={[styles.filterPill, selectedLang === l && styles.filterPillActive]}
+                          onPress={() => setSelectedLang(l)}>
+                          <Text style={[styles.filterPillText, selectedLang === l && styles.filterPillTextActive]}>
+                            {l}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </View>
+                </View>
+
+                {/* Clinical Escalation & Dispatch */}
+                <View style={styles.card}>
+                  <Text style={styles.cardHeaderTitle}>CLINICAL ESCALATION &amp; DISPATCH</Text>
+
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.switchLabel}>SMS Alerts on RED Triage</Text>
+                      <Text style={styles.patDetails}>Immediate SMS notification for ulcer enlargement or osteitis</Text>
+                    </View>
+                    <Switch
+                      value={smsAlertsEnabled}
+                      onValueChange={setSmsAlertsEnabled}
+                      trackColor={{ false: '#334155', true: BLUE_BTN }}
+                    />
+                  </View>
+
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.switchLabel}>Daily Morning Clinical Digest</Text>
+                      <Text style={styles.patDetails}>Summary of overnight field captures and healing trajectories</Text>
+                    </View>
+                    <Switch
+                      value={emailDigestsEnabled}
+                      onValueChange={setEmailDigestsEnabled}
+                      trackColor={{ false: '#334155', true: BLUE_BTN }}
+                    />
+                  </View>
+
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.switchLabel}>Auto-Escalate Unacknowledged Alerts</Text>
+                      <Text style={styles.patDetails}>Escalate RED alerts to On-Call Diabetologist after 4 hours</Text>
+                    </View>
+                    <Switch
+                      value={autoEscalateEnabled}
+                      onValueChange={setAutoEscalateEnabled}
+                      trackColor={{ false: '#334155', true: BLUE_BTN }}
+                    />
+                  </View>
+
+                  <TouchableOpacity
+                    style={styles.bigCaptureBtn}
+                    onPress={() => Alert.alert('Settings Saved', 'Practice profile and department affiliation saved successfully.')}>
+                    <Text style={styles.bigCaptureBtnText}>Save Practice Profile &amp; Department Affiliation</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
           </View>
         )}
 

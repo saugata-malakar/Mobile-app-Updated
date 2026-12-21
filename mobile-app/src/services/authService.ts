@@ -53,11 +53,12 @@ function mapApiUser(raw: any): UserProfile {
     workerType: raw?.worker_type
       ? (String(raw.worker_type).toUpperCase() as WorkerType)
       : undefined,
-    district: raw?.district || undefined,
-    hubName: raw?.hub_name || raw?.hubName || 'Midnapore Apex Hub',
+    district: raw?.district || 'Paschim Medinipur',
+    hubName: raw?.hub_name || raw?.hubName || 'Midnapore Apex Hub (MMCH)',
     specialization: raw?.specialization || undefined,
     assignedModeratorId: raw?.assigned_moderator_id || undefined,
     assignedModeratorName: raw?.assigned_moderator_name || undefined,
+    profilePrefs: raw?.profile_prefs || raw?.profilePrefs || {},
     status: raw?.status || (raw?.is_active === false ? 'suspended' : 'active'),
     isActive: raw?.status ? raw.status === 'active' : raw?.is_active !== false,
   };
@@ -478,6 +479,59 @@ export async function fetchCurrentProfile(): Promise<UserProfile | null> {
     setMobileSandboxMode(true);
     const offlineRaw = await sandbox.sandboxGetUserByToken(token);
     return offlineRaw ? mapApiUser(offlineRaw) : null;
+  }
+}
+
+export async function updateMyProfileV4(
+  payload: Record<string, any>,
+): Promise<UserProfile | null> {
+  const token = await getAuthToken();
+  if (!token) {
+    return null;
+  }
+  if (token.startsWith('offline_jwt_')) {
+    setMobileSandboxMode(true);
+    const offlineRaw = await sandbox.sandboxUpdateMyProfile(token, payload);
+    if (!offlineRaw) {
+      return null;
+    }
+    const user = mapApiUser(offlineRaw);
+    await saveAuthSession({token, user});
+    return user;
+  }
+  try {
+    const res = await fetchWithTimeout(
+      `${getApiBaseUrl()}/api/v1/auth/me`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      },
+      8000,
+    );
+    if (!res.ok) {
+      throw new Error(await parseErrorMessage(res));
+    }
+    const raw = await res.json();
+    const user = mapApiUser(raw?.data ?? raw);
+    await saveAuthSession({token, user});
+    setMobileSandboxMode(false);
+    return user;
+  } catch (err: any) {
+    if (!isNetworkUnreachableError(err)) {
+      throw err;
+    }
+    setMobileSandboxMode(true);
+    const offlineRaw = await sandbox.sandboxUpdateMyProfile(token, payload);
+    if (!offlineRaw) {
+      return null;
+    }
+    const user = mapApiUser(offlineRaw);
+    await saveAuthSession({token, user});
+    return user;
   }
 }
 

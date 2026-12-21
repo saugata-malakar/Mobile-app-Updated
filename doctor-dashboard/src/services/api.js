@@ -29,6 +29,7 @@ import {
   sandboxRequestEdit,
   sandboxSaveClinicalNote,
   sandboxSubmitRecord,
+  sandboxUpdateMyProfile,
   sandboxUpdateRates,
   sandboxUpdateSubmission,
   sandboxUploadPhoto,
@@ -224,12 +225,18 @@ export function persistUserSession(data) {
     username: user.username || data.username || '',
     worker_id: user.worker_id || data.worker_id || '',
     worker_type: workerType,
-    district: user.district || data.district || '',
-    hub_name: user.hub_name || data.hub_name || 'Midnapore Apex Hub',
+    district: user.district || data.district || 'Paschim Medinipur',
+    hub_name: user.hub_name || data.hub_name || 'Midnapore Apex Hub (MMCH)',
     specialization: user.specialization || user.specialisation || data.specialization || '',
+    assigned_moderator_id: user.assigned_moderator_id ?? data.assigned_moderator_id ?? null,
+    assigned_moderator_name: user.assigned_moderator_name ?? data.assigned_moderator_name ?? null,
+    profile_prefs: user.profile_prefs || data.profile_prefs || {},
     status: user.status || 'active',
   };
   localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(profile));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('arogya-profile-updated'));
+  }
   return profile;
 }
 
@@ -312,6 +319,16 @@ export async function fetchCurrentUser() {
   );
   if (data) persistUserSession({ user: data });
   return data;
+}
+
+export async function updateMyProfile(payload) {
+  const data = await withFallback(
+    () => api.patch('/api/v1/auth/me', payload),
+    () => sandboxUpdateMyProfile(payload)
+  );
+  const updatedUser = data?.user || data;
+  if (updatedUser) persistUserSession({ user: updatedUser });
+  return updatedUser;
 }
 
 export async function doctorLogin(email, password) {

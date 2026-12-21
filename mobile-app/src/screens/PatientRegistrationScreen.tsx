@@ -43,7 +43,7 @@ export default function PatientRegistrationScreen() {
   const [phone,       setPhone]       = useState('');
   const [age,         setAge]         = useState('');
   const [gender,      setGender]      = useState<string>('female');
-  const [district,    setDistrict]    = useState('');
+  const [district,    setDistrict]    = useState('Paschim Medinipur');
   const [diabetesType, setDiabetesType] = useState('type2');
   const [hba1c,       setHba1c]       = useState('');
   const [bpSys,       setBpSys]       = useState('');
