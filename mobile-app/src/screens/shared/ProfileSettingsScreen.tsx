@@ -42,10 +42,26 @@ const DEPARTMENTS = [
   'Department of Community Medicine & Rural Outreach',
   'Department of General Surgery & Wound Healing Center',
   'Department of Endocrinology & Clinical Nutrition',
+  'Other',
 ];
 
 const WORKER_TYPES: WorkerType[] = ['ASHA', 'ICDS', 'CHO'];
 const LANGUAGE_OPTIONS = ['English', 'Bengali (বাংলা)', 'Hindi'];
+
+function resolveDepartmentSelection(rawDept?: string) {
+  const clean = String(rawDept || '').trim();
+  const baseChoices = DEPARTMENTS.filter(d => d !== 'Other');
+  if (!clean) {
+    return {option: baseChoices[0], custom: ''};
+  }
+  const exact = baseChoices.find(
+    d => d.toLowerCase() === clean.toLowerCase(),
+  );
+  if (exact) {
+    return {option: exact, custom: ''};
+  }
+  return {option: 'Other', custom: clean};
+}
 
 const ROLE_COPY: Record<
   AppRole,
@@ -111,6 +127,7 @@ export default function ProfileSettingsScreen({navigation}: Props) {
 
   // Doctor Fields
   const [selectedDept, setSelectedDept] = useState(DEPARTMENTS[0]);
+  const [customDeptName, setCustomDeptName] = useState('');
   const [deptPickerOpen, setDeptPickerOpen] = useState(false);
   const [medicalRegNo, setMedicalRegNo] = useState('');
   const [specialization, setSpecialization] = useState(
@@ -170,7 +187,11 @@ export default function ProfileSettingsScreen({navigation}: Props) {
     setHubOption(hub.option);
     setCustomHubName(hub.custom);
 
-    if (p.department) setSelectedDept(p.department);
+    if (p.department) {
+      const deptSel = resolveDepartmentSelection(p.department);
+      setSelectedDept(deptSel.option);
+      setCustomDeptName(deptSel.custom);
+    }
     if (p.medical_reg_no !== undefined) setMedicalRegNo(p.medical_reg_no || '');
     if (u.specialization) setSpecialization(u.specialization);
     if (p.email_alerts !== undefined) setEmailAlerts(Boolean(p.email_alerts));
@@ -273,10 +294,14 @@ export default function ProfileSettingsScreen({navigation}: Props) {
       'Midnapore Apex Hub (MMCH)';
     const resolvedDistrict = district.trim() || 'Paschim Medinipur';
 
+    const resolvedDept =
+      (selectedDept === 'Other' ? customDeptName.trim() : selectedDept) ||
+      DEPARTMENTS[0];
+
     let rolePrefs: Record<string, any> = {};
     if (role === 'doctor') {
       rolePrefs = {
-        department: selectedDept,
+        department: resolvedDept,
         medical_reg_no: medicalRegNo.trim(),
         email_alerts: emailAlerts,
         sms_alerts: smsAlerts,
@@ -450,19 +475,30 @@ export default function ProfileSettingsScreen({navigation}: Props) {
                 style={styles.input}
               />
 
-              <Text style={styles.label}>
-                {role === 'doctor'
-                  ? 'Hospital Branch / Telemedicine Node'
-                  : role === 'admin'
-                  ? 'Primary Oversight Hub'
-                  : 'Attached Hospital / Health Hub'}
-              </Text>
+              <View style={styles.labelWithAction}>
+                <Text style={[styles.label, {marginTop: 0, marginBottom: 0}]}>
+                  {role === 'doctor'
+                    ? 'Hospital Branch / Telemedicine Node'
+                    : role === 'admin'
+                    ? 'Primary Oversight Hub'
+                    : 'Attached Hospital / Health Hub'}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    if (hubOption !== 'Other') {
+                      setCustomHubName(hubOption);
+                      setHubOption('Other');
+                    }
+                  }}>
+                  <Text style={styles.inlineEditLink}>✎ Edit Hospital</Text>
+                </TouchableOpacity>
+              </View>
               <TouchableOpacity
                 style={styles.dropdownBtn}
                 onPress={() => setHubPickerOpen(true)}>
                 <Text style={styles.dropdownText} numberOfLines={1}>
                   {hubOption === 'Other' && customHubName.trim()
-                    ? `Other: ${customHubName.trim()}`
+                    ? `Custom: ${customHubName.trim()}`
                     : hubOption}
                 </Text>
                 <Text style={styles.dropdownArrow}>▼</Text>
@@ -471,7 +507,7 @@ export default function ProfileSettingsScreen({navigation}: Props) {
                 <TextInput
                   value={customHubName}
                   onChangeText={setCustomHubName}
-                  placeholder="Write your Hospital / Sub-centre name..."
+                  placeholder="Type your exact Hospital / Clinic name..."
                   placeholderTextColor="#64748B"
                   style={[styles.input, {marginTop: 8}]}
                 />
@@ -480,15 +516,43 @@ export default function ProfileSettingsScreen({navigation}: Props) {
               {/* DOCTOR SPECIFIC */}
               {role === 'doctor' && (
                 <>
-                  <Text style={styles.label}>Clinical Department</Text>
+                  <View style={styles.labelWithAction}>
+                    <Text style={[styles.label, {marginTop: 0, marginBottom: 0}]}>
+                      Clinical Department
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => {
+                        if (selectedDept !== 'Other') {
+                          setCustomDeptName(selectedDept);
+                          setSelectedDept('Other');
+                        }
+                      }}>
+                      <Text style={styles.inlineEditLink}>
+                        ✎ Edit Department
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                   <TouchableOpacity
                     style={styles.dropdownBtn}
                     onPress={() => setDeptPickerOpen(true)}>
                     <Text style={styles.dropdownText} numberOfLines={1}>
-                      {selectedDept}
+                      {selectedDept === 'Other' && customDeptName.trim()
+                        ? `Custom: ${customDeptName.trim()}`
+                        : selectedDept === 'Other'
+                        ? 'Other (Type Custom Department Below)'
+                        : selectedDept}
                     </Text>
                     <Text style={styles.dropdownArrow}>▼</Text>
                   </TouchableOpacity>
+                  {selectedDept === 'Other' && (
+                    <TextInput
+                      value={customDeptName}
+                      onChangeText={setCustomDeptName}
+                      placeholder="Type your exact Clinical Department name..."
+                      placeholderTextColor="#64748B"
+                      style={[styles.input, {marginTop: 8}]}
+                    />
+                  )}
 
                   <Text style={styles.label}>
                     Medical Council / NMC Registration #
@@ -958,6 +1022,14 @@ const styles = StyleSheet.create({
     marginTop: 10,
     marginBottom: 5,
   },
+  labelWithAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    marginBottom: 5,
+  },
+  inlineEditLink: {color: '#60A5FA', fontSize: 11, fontWeight: '800'},
   input: {
     backgroundColor: V4_COLORS.inputBg,
     borderWidth: 1,

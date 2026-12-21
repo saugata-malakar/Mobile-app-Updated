@@ -24,10 +24,20 @@ const DEPARTMENTS = [
   'Department of Community Medicine & Rural Outreach',
   'Department of General Surgery & Wound Healing Center',
   'Department of Endocrinology & Clinical Nutrition',
+  'Other',
 ];
 
 const WORKER_TYPES = ['ASHA', 'ICDS', 'CHO'];
 const LANGUAGE_OPTIONS = ['English', 'Bengali (বাংলা)', 'Hindi'];
+
+function resolveDepartmentSelection(rawDept) {
+  const clean = String(rawDept || '').trim();
+  const baseChoices = DEPARTMENTS.filter((d) => d !== 'Other');
+  if (!clean) return { option: baseChoices[0], custom: '' };
+  const exact = baseChoices.find((d) => d.toLowerCase() === clean.toLowerCase());
+  if (exact) return { option: exact, custom: '' };
+  return { option: 'Other', custom: clean };
+}
 
 const ROLE_META = {
   doctor: {
@@ -79,6 +89,7 @@ export default function SettingsPage() {
 
   const initialPrefs = user?.profile_prefs || {};
   const initialHub = resolveHubSelection(user?.hub_name);
+  const initialDept = resolveDepartmentSelection(initialPrefs.department);
 
   // Common Profile Fields (all roles, District defaults to Paschim Medinipur)
   const [fullName, setFullName] = useState(user?.full_name || user?.name || '');
@@ -88,7 +99,8 @@ export default function SettingsPage() {
   const [customHubName, setCustomHubName] = useState(initialHub.custom);
 
   // Doctor Fields
-  const [selectedDept, setSelectedDept] = useState(initialPrefs.department || DEPARTMENTS[0]);
+  const [selectedDept, setSelectedDept] = useState(initialDept.option);
+  const [customDeptName, setCustomDeptName] = useState(initialDept.custom);
   const [medicalRegNo, setMedicalRegNo] = useState(initialPrefs.medical_reg_no || '');
   const [specialisation, setSpecialisation] = useState(
     user?.specialization || 'Diabetology & Vascular Wound Care',
@@ -170,7 +182,11 @@ export default function SettingsPage() {
     setHubOption(hub.option);
     setCustomHubName(hub.custom);
 
-    if (p.department) setSelectedDept(p.department);
+    if (p.department) {
+      const deptSel = resolveDepartmentSelection(p.department);
+      setSelectedDept(deptSel.option);
+      setCustomDeptName(deptSel.custom);
+    }
     if (p.medical_reg_no !== undefined) setMedicalRegNo(p.medical_reg_no || '');
     if (u.specialization) setSpecialisation(u.specialization);
     if (p.email_alerts !== undefined) setEmailAlerts(Boolean(p.email_alerts));
@@ -269,10 +285,13 @@ export default function SettingsPage() {
       (hubOption === 'Other' ? customHubName.trim() : hubOption) || 'Midnapore Apex Hub (MMCH)';
     const resolvedDistrict = district.trim() || 'Paschim Medinipur';
 
+    const resolvedDept =
+      (selectedDept === 'Other' ? customDeptName.trim() : selectedDept) || DEPARTMENTS[0];
+
     let rolePrefs = {};
     if (role === 'doctor') {
       rolePrefs = {
-        department: selectedDept,
+        department: resolvedDept,
         medical_reg_no: medicalRegNo.trim(),
         email_alerts: emailAlerts,
         sms_alerts: smsAlerts,
@@ -470,13 +489,27 @@ export default function SettingsPage() {
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-400 mb-1.5 uppercase">
-              {role === 'doctor'
-                ? 'Hospital Branch / Telemedicine Node'
-                : role === 'admin'
-                ? 'Primary Oversight Hub'
-                : 'Attached Hospital / Health Hub'}
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-[11px] font-bold text-slate-400 uppercase">
+                {role === 'doctor'
+                  ? 'Hospital Branch / Telemedicine Node'
+                  : role === 'admin'
+                  ? 'Primary Oversight Hub'
+                  : 'Attached Hospital / Health Hub'}
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  if (hubOption !== 'Other') {
+                    setCustomHubName(hubOption);
+                    setHubOption('Other');
+                  }
+                }}
+                className="text-[10px] font-bold text-blue-400 hover:text-blue-300"
+              >
+                ✎ Edit Hospital
+              </button>
+            </div>
             <select
               value={hubOption}
               onChange={(e) => setHubOption(e.target.value)}
@@ -493,7 +526,7 @@ export default function SettingsPage() {
                 type="text"
                 value={customHubName}
                 onChange={(e) => setCustomHubName(e.target.value)}
-                placeholder="Write your Hospital / Sub-centre / Hub name..."
+                placeholder="Type your exact Hospital / Clinic / Health Hub name..."
                 className="mt-2 w-full px-3 py-2 bg-[#091024] border border-[#22335A] rounded-md text-white text-xs focus:ring-1 focus:ring-blue-500 focus:outline-none"
               />
             )}
@@ -503,9 +536,23 @@ export default function SettingsPage() {
           {role === 'doctor' && (
             <>
               <div>
-                <label className="block text-[11px] font-bold text-slate-400 mb-1.5 uppercase">
-                  Clinical Department
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[11px] font-bold text-slate-400 uppercase">
+                    Clinical Department
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedDept !== 'Other') {
+                        setCustomDeptName(selectedDept);
+                        setSelectedDept('Other');
+                      }
+                    }}
+                    className="text-[10px] font-bold text-blue-400 hover:text-blue-300"
+                  >
+                    ✎ Edit Department
+                  </button>
+                </div>
                 <select
                   value={selectedDept}
                   onChange={(e) => setSelectedDept(e.target.value)}
@@ -513,10 +560,19 @@ export default function SettingsPage() {
                 >
                   {DEPARTMENTS.map((d) => (
                     <option key={d} value={d} className="bg-[#0B132B] text-white">
-                      {d}
+                      {d === 'Other' ? 'Other (Edit / Custom Department Name)' : d}
                     </option>
                   ))}
                 </select>
+                {selectedDept === 'Other' && (
+                  <input
+                    type="text"
+                    value={customDeptName}
+                    onChange={(e) => setCustomDeptName(e.target.value)}
+                    placeholder="Type your exact Clinical Department name..."
+                    className="mt-2 w-full px-3 py-2 bg-[#091024] border border-[#22335A] rounded-md text-white text-xs focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                  />
+                )}
               </div>
 
               <div>

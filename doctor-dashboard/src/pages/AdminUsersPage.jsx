@@ -33,6 +33,8 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [resetTarget, setResetTarget] = useState(null);
+  const [resetPwInput, setResetPwInput] = useState('');
   const searchRef = useRef(search);
 
   useEffect(() => {
@@ -126,6 +128,29 @@ export default function AdminUsersPage() {
       setFeedback(`Changed ${user.full_name || user.user_id} role to ${nextRole}.`);
     } catch (err) {
       setFeedback(err?.response?.data?.detail || err?.message || 'Failed to change user role.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    if (resetPwInput.length < 4) {
+      setFeedback('Password must be at least 4 characters.');
+      return;
+    }
+    setBusyId(resetTarget.user_id);
+    setFeedback('');
+    try {
+      await updateAdminUser(resetTarget.user_id, { new_password: resetPwInput });
+      setFeedback(
+        `✓ Password updated for ${resetTarget.full_name || resetTarget.username || resetTarget.user_id}. They can sign in immediately.`,
+      );
+      setResetTarget(null);
+      setResetPwInput('');
+    } catch (err) {
+      setFeedback(err?.response?.data?.detail || err?.message || 'Failed to reset user password.');
     } finally {
       setBusyId('');
     }
@@ -334,6 +359,17 @@ export default function AdminUsersPage() {
                               {u.status === 'active' ? 'Suspend' : 'Activate'}
                             </button>
                           )}
+                          <button
+                            type="button"
+                            disabled={busyId === u.user_id}
+                            onClick={() => {
+                              setResetTarget(u);
+                              setResetPwInput('');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-[#16254A] hover:bg-[#1E3366] text-blue-200 border border-[#2B437E] text-[11px] font-bold"
+                          >
+                            🔑 Reset PW
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -344,6 +380,55 @@ export default function AdminUsersPage() {
           </div>
         )}
       </div>
+
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleResetPasswordSubmit}
+            className="w-full max-w-md rounded-2xl bg-[#111C38] border border-[#253966] p-5 space-y-4 shadow-2xl"
+          >
+            <div>
+              <h3 className="text-base font-bold text-white">Reset User Password</h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {resetTarget.full_name || resetTarget.username} ({resetTarget.role} ·{' '}
+                {resetTarget.worker_id || resetTarget.email || resetTarget.user_id})
+              </p>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-300 uppercase mb-1">
+                New Password (min 4 chars)
+              </label>
+              <input
+                type="text"
+                value={resetPwInput}
+                onChange={(e) => setResetPwInput(e.target.value)}
+                placeholder="Enter new login password..."
+                required
+                className="w-full px-3 py-2 rounded-lg bg-[#091024] border border-[#22335A] text-white text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setResetTarget(null);
+                  setResetPwInput('');
+                }}
+                className="px-4 py-2 rounded-lg bg-[#1C2C52] hover:bg-[#243766] text-slate-200 text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyId === resetTarget.user_id}
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold"
+              >
+                Save New Password
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

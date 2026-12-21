@@ -196,21 +196,47 @@ authRoutes.post('/api/v1/auth/login', async (c) => {
     return c.json({ detail: 'Provide email, phone, username, or worker_id' }, 400);
   }
 
+  const identDigits = ident.replace(/[^0-9]/g, '');
+  const tail10 = identDigits.length >= 10 ? identDigits.slice(-10) : '';
+  const reqRole = cleanStr(body.role)?.toLowerCase() || '';
+
   const res = await pool.query(
     `SELECT * FROM app_users
-     WHERE LOWER(COALESCE(email, '')) = LOWER($1)
+     WHERE LOWER(COALESCE(user_id, '')) = LOWER($1)
+        OR LOWER(COALESCE(email, '')) = LOWER($1)
         OR LOWER(COALESCE(phone, '')) = LOWER($1)
         OR LOWER(COALESCE(username, '')) = LOWER($1)
         OR LOWER(COALESCE(worker_id, '')) = LOWER($1)
-     LIMIT 1`,
-    [ident]
+        OR ($2 <> '' AND LENGTH(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g')) >= 10
+            AND RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $2)
+     ORDER BY CASE WHEN LOWER(COALESCE(role, '')) = $3 THEN 0 ELSE 1 END,
+              CASE WHEN LOWER(COALESCE(status, 'active')) = 'active' THEN 0 ELSE 1 END,
+              created_at DESC`,
+    [ident, tail10, reqRole]
   );
-  const row = res.rows[0];
-  if (!row || !verifyPassword(String(body.password || ''), row.password_hash)) {
+
+  const rawPw = String(body.password || '');
+  const trimmedPw = rawPw.trim();
+  const row =
+    res.rows.find((r) => verifyPassword(rawPw, r.password_hash)) ||
+    (trimmedPw && trimmedPw !== rawPw
+      ? res.rows.find((r) => verifyPassword(trimmedPw, r.password_hash))
+      : undefined);
+
+  if (!row) {
+    const hasNeonOnly = res.rows.length > 0 && res.rows.every((r) => !r.password_hash);
+    if (hasNeonOnly) {
+      return c.json(
+        {
+          detail:
+            'This account was registered via Neon Email Auth without a local password. Use Neon Email Auth tab or ask Admin to reset your password.',
+        },
+        401
+      );
+    }
     return c.json({ detail: 'Invalid credentials' }, 401);
   }
 
-  const reqRole = cleanStr(body.role)?.toLowerCase();
   if (reqRole && row.role !== reqRole && !(reqRole === 'admin' && row.role === 'admin')) {
     return c.json(
       { detail: `Account belongs to role '${row.role}', not '${reqRole}'` },

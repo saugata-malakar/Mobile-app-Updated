@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import { UserPersona } from './PortalLoginScreen';
+import { getAuthSession, updateMyProfileV4 } from '../services/authService';
 
 const NAVY_BG   = '#0B132B';
 const SIDEBAR_BG= '#0E1736';
@@ -166,6 +167,13 @@ export default function DoctorCommandHubScreen() {
   const [emailDigestsEnabled, setEmailDigestsEnabled] = useState(true);
   const [autoEscalateEnabled, setAutoEscalateEnabled] = useState(true);
   const [selectedLang, setSelectedLang] = useState('English');
+  const [hospitalInstitution, setHospitalInstitution] = useState(
+    profile.facility || 'Midnapore Apex Hub (MMCH)',
+  );
+  const [clinicalDepartment, setClinicalDepartment] = useState(
+    'Department of Diabetology & Podiatric Surgery',
+  );
+  const [savingPractice, setSavingPractice] = useState(false);
 
   // ── Live Cohort & Alerts State (Reflects Submitted Captures) ──
   const [cohortPatients, setCohortPatients] = useState<PatientRecord[]>(COHORT_PATIENTS);
@@ -226,6 +234,14 @@ export default function DoctorCommandHubScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      getAuthSession().then(sess => {
+        if (sess?.user?.hubName) {
+          setHospitalInstitution(sess.user.hubName);
+        }
+        if (sess?.user?.profilePrefs?.department) {
+          setClinicalDepartment(String(sess.user.profilePrefs.department));
+        }
+      });
       loadLiveCohort();
     }, [loadLiveCohort])
   );
@@ -853,19 +869,23 @@ export default function DoctorCommandHubScreen() {
                 <View style={styles.card}>
                   <Text style={styles.cardHeaderTitle}>HOSPITAL &amp; DEPARTMENT AFFILIATION</Text>
                   <View style={styles.modalField}>
-                    <Text style={styles.modalFieldLabel}>Hospital Institution:</Text>
+                    <Text style={styles.modalFieldLabel}>Hospital Institution (Editable):</Text>
                     <TextInput
                       style={styles.modalInput}
-                      value="Midnapore Medical College & Hospital (MMCH)"
-                      editable={false}
+                      value={hospitalInstitution}
+                      onChangeText={setHospitalInstitution}
+                      placeholder="Enter Hospital / Clinic Name"
+                      placeholderTextColor="#64748B"
                     />
                   </View>
                   <View style={styles.modalField}>
-                    <Text style={styles.modalFieldLabel}>Clinical Department:</Text>
+                    <Text style={styles.modalFieldLabel}>Clinical Department (Editable):</Text>
                     <TextInput
                       style={styles.modalInput}
-                      value="Department of Diabetology & Podiatric Surgery"
-                      editable={false}
+                      value={clinicalDepartment}
+                      onChangeText={setClinicalDepartment}
+                      placeholder="Enter Clinical Department"
+                      placeholderTextColor="#64748B"
                     />
                   </View>
                   <View style={styles.modalField}>
@@ -926,9 +946,31 @@ export default function DoctorCommandHubScreen() {
                   </View>
 
                   <TouchableOpacity
-                    style={styles.bigCaptureBtn}
-                    onPress={() => Alert.alert('Settings Saved', 'Practice profile and department affiliation saved successfully.')}>
-                    <Text style={styles.bigCaptureBtnText}>Save Practice Profile &amp; Department Affiliation</Text>
+                    style={[styles.bigCaptureBtn, savingPractice && { opacity: 0.6 }]}
+                    disabled={savingPractice}
+                    onPress={async () => {
+                      setSavingPractice(true);
+                      try {
+                        await updateMyProfileV4({
+                          hub_name: hospitalInstitution.trim() || 'Midnapore Apex Hub (MMCH)',
+                          district: 'Paschim Medinipur',
+                          profile_prefs: {
+                            department: clinicalDepartment.trim() || 'Department of Diabetology & Podiatric Surgery',
+                            sms_alerts: smsAlertsEnabled,
+                            email_alerts: emailDigestsEnabled,
+                            auto_escalate: autoEscalateEnabled,
+                          },
+                        });
+                        Alert.alert('Settings Saved & Synced ✓', 'Department and Hospital saved to Neon Postgres.');
+                      } catch (err: any) {
+                        Alert.alert('Save Failed', err?.message || 'Could not save department/hospital.');
+                      } finally {
+                        setSavingPractice(false);
+                      }
+                    }}>
+                    <Text style={styles.bigCaptureBtnText}>
+                      {savingPractice ? 'Saving…' : 'Save Practice Profile & Department Affiliation'}
+                    </Text>
                   </TouchableOpacity>
                 </View>
               </>

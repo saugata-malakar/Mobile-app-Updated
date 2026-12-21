@@ -4,6 +4,7 @@ import {
   DEFAULT_RATES,
   fetchSubmissionFull,
   getRates,
+  hashPassword,
   hydrateSubmissionRow,
   pool,
   recordPayment,
@@ -122,6 +123,13 @@ async function patchAdminUser(userId: string, body: Record<string, any>) {
   if (body.role !== undefined) setCol('role', String(body.role).trim().toLowerCase());
   if (body.district !== undefined) setCol('district', cleanStr(body.district));
   if (body.hub_name !== undefined) setCol('hub_name', cleanStr(body.hub_name));
+  const rawPw = body.new_password ?? body.password;
+  if (rawPw !== undefined && String(rawPw).length > 0) {
+    if (String(rawPw).length < 4) {
+      throw new Error('Password must be at least 4 characters');
+    }
+    setCol('password_hash', hashPassword(String(rawPw)));
+  }
   if (body.worker_type !== undefined) {
     setCol('worker_type', cleanStr(body.worker_type)?.toUpperCase() ?? null);
   }

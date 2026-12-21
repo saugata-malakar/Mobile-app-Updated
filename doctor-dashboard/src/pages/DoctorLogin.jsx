@@ -233,8 +233,13 @@ export default function DoctorLogin() {
     setSelectedRole(role);
     setErrorMsg('');
     if (mode === 'login') {
-      setIdentifier(role.demoIdentifier);
-      setPassword(role.demoPassword);
+      const isDefaultDemo =
+        !identifier.trim() ||
+        ROLES.some((r) => r.demoIdentifier.toLowerCase() === identifier.trim().toLowerCase());
+      if (isDefaultDemo) {
+        setIdentifier(role.demoIdentifier);
+        setPassword(role.demoPassword);
+      }
     }
   };
 

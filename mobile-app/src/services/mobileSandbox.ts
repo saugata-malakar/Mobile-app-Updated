@@ -1137,6 +1137,7 @@ export async function sandboxUpdateAdminUser(
     role?: string;
     district?: string;
     assigned_moderator_id?: string;
+    new_password?: string;
   },
 ): Promise<AdminUserItem> {
   const state = await loadState();
@@ -1145,6 +1146,9 @@ export async function sandboxUpdateAdminUser(
     throw new Error('User not found');
   }
   const u = state.users[idx];
+  if (updates.new_password && updates.new_password.length >= 4) {
+    u.password = updates.new_password;
+  }
   if (updates.status) {
     u.status = updates.status;
     u.is_active = updates.status === 'active';

@@ -151,12 +151,17 @@ export default function DoctorHomeScreen({navigation}: Props) {
             {user?.specialization ? (
               <Text style={styles.spec}>{user.specialization}</Text>
             ) : null}
+            <Text style={[styles.spec, {color: '#93C5FD'}]}>
+              {user?.profilePrefs?.department ||
+                'Dept. of Diabetology & Metabolic Disorders'}{' '}
+              · {user?.hubName || 'Midnapore Apex Hub (MMCH)'}
+            </Text>
           </View>
           <View style={styles.topActions}>
             <TouchableOpacity
               style={styles.profileBtn}
               onPress={() => navigation.navigate('ProfileSettings')}>
-              <Text style={styles.profileBtnText}>👤 Profile</Text>
+              <Text style={styles.profileBtnText}>✎ Dept/Hub</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
               <Text style={styles.logoutText}>Sign Out</Text>

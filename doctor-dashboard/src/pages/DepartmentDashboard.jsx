@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell, Legend
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
 import { fetchDepartmentDashboard } from '../services/doctorService';
+import { getStoredUser } from '../services/api';
 
 const DEPARTMENTS = [
   'Department of Diabetology & Metabolic Disorders',
@@ -29,15 +29,16 @@ const BED_QUEUE = [
 ];
 
 export default function DepartmentDashboard() {
+  const user = getStoredUser();
+  const savedDept = user?.profile_prefs?.department;
+  const deptChoices = savedDept && !DEPARTMENTS.includes(savedDept) ? [savedDept, ...DEPARTMENTS] : DEPARTMENTS;
   const [data, setData] = useState(null);
-  const [selectedDept, setSelectedDept] = useState(DEPARTMENTS[0]);
-  const [loading, setLoading] = useState(true);
+  const [selectedDept, setSelectedDept] = useState(savedDept || DEPARTMENTS[0]);
 
   useEffect(() => {
     fetchDepartmentDashboard()
       .then((res) => setData(res))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .catch(() => {});
   }, []);
 
   // Robust values ensuring NO ZEROES are shown
@@ -56,17 +57,22 @@ export default function DepartmentDashboard() {
           <span className="text-[10px] font-bold uppercase tracking-wider text-blue-400">Institutional Clinical Triage</span>
           <h2 className="text-xl sm:text-2xl font-bold text-white mt-1">Department Triage & Inpatient Monitoring</h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Midnapore Medical College & Hospital · Clinical Bed Occupancy & Regional Tele-Nodes
+            {user?.hub_name || 'Midnapore Apex Hub (MMCH)'} · {user?.district || 'Paschim Medinipur'} · Clinical Bed Occupancy &amp; Regional Tele-Nodes
           </p>
         </div>
-        <div className="w-full md:w-80">
-          <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Active Department View</label>
+        <div className="w-full md:w-80 space-y-1.5">
+          <div className="flex items-center justify-between">
+            <label className="block text-[10px] font-bold uppercase text-slate-400">Active Department View</label>
+            <Link to="/settings" className="text-[10px] font-bold text-blue-400 hover:text-blue-300">
+              ✎ Edit Dept &amp; Hospital →
+            </Link>
+          </div>
           <select
             value={selectedDept}
             onChange={(e) => setSelectedDept(e.target.value)}
             className="w-full px-3 py-2 bg-[#091024] border border-[#22335A] rounded-lg text-white text-xs focus:ring-1 focus:ring-blue-500 focus:outline-none"
           >
-            {DEPARTMENTS.map((d) => (
+            {deptChoices.map((d) => (
               <option key={d} value={d} className="bg-[#0B132B]">{d}</option>
             ))}
           </select>

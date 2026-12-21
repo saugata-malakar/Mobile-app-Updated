@@ -258,42 +258,36 @@ export async function loginWithIdentifier(
 
   let payload: any = null;
   let token: string | undefined;
-  if (isMobileSandboxMode()) {
+  try {
+    const res = await fetchWithTimeout(
+      `${baseUrl}/api/v1/auth/login`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body),
+      },
+      10000,
+    );
+
+    if (!res.ok) {
+      if (res.status === 404 || res.status === 405 || res.status >= 502) {
+        throw new Error('Network request failed');
+      }
+      throw new Error(await parseErrorMessage(res));
+    }
+
+    const json = await res.json();
+    payload = json?.data ?? json;
+    token = payload?.token || payload?.access_token;
+    setMobileSandboxMode(false);
+  } catch (err) {
+    if (!isNetworkUnreachableError(err)) {
+      throw err;
+    }
+    setMobileSandboxMode(true);
     const offline = await sandbox.sandboxLogin(trimmed, password);
     payload = offline;
     token = offline.token;
-  } else {
-    try {
-      const res = await fetchWithTimeout(
-        `${baseUrl}/api/v1/auth/login`,
-        {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify(body),
-        },
-        8000,
-      );
-
-      if (!res.ok) {
-        if (res.status === 404 || res.status === 405 || res.status >= 502) {
-          throw new Error('Network request failed');
-        }
-        throw new Error(await parseErrorMessage(res));
-      }
-
-      const json = await res.json();
-      payload = json?.data ?? json;
-      token = payload?.token || payload?.access_token;
-      setMobileSandboxMode(false);
-    } catch (err) {
-      if (!isNetworkUnreachableError(err)) {
-        throw err;
-      }
-      setMobileSandboxMode(true);
-      const offline = await sandbox.sandboxLogin(trimmed, password);
-      payload = offline;
-      token = offline.token;
-    }
   }
 
   if (!token) {
@@ -346,7 +340,32 @@ export async function registerUserV4(
 
   let regJson: any;
   let regData: any;
-  if (isMobileSandboxMode()) {
+  try {
+    const regRes = await fetchWithTimeout(
+      `${baseUrl}/api/v1/auth/register`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+      },
+      10000,
+    );
+
+    if (!regRes.ok) {
+      if (regRes.status === 404 || regRes.status === 405 || regRes.status >= 502) {
+        throw new Error('Network request failed');
+      }
+      throw new Error(await parseErrorMessage(regRes));
+    }
+
+    regJson = await regRes.json();
+    regData = regJson?.data ?? regJson;
+    setMobileSandboxMode(false);
+  } catch (err) {
+    if (!isNetworkUnreachableError(err)) {
+      throw err;
+    }
+    setMobileSandboxMode(true);
     const offline = await sandbox.sandboxRegister({
       full_name: params.fullName.trim(),
       email: params.email,
@@ -363,50 +382,6 @@ export async function registerUserV4(
     });
     regJson = offline;
     regData = offline;
-  } else {
-    try {
-      const regRes = await fetchWithTimeout(
-        `${baseUrl}/api/v1/auth/register`,
-        {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify(payload),
-        },
-        8000,
-      );
-
-      if (!regRes.ok) {
-        if (regRes.status === 404 || regRes.status === 405 || regRes.status >= 502) {
-          throw new Error('Network request failed');
-        }
-        throw new Error(await parseErrorMessage(regRes));
-      }
-
-      regJson = await regRes.json();
-      regData = regJson?.data ?? regJson;
-      setMobileSandboxMode(false);
-    } catch (err) {
-      if (!isNetworkUnreachableError(err)) {
-        throw err;
-      }
-      setMobileSandboxMode(true);
-      const offline = await sandbox.sandboxRegister({
-        full_name: params.fullName.trim(),
-        email: params.email,
-        phone: params.phone,
-        username: params.username,
-        worker_id: params.workerId,
-        password: params.password,
-        role: params.role,
-        worker_type: params.workerType,
-        district: params.district,
-        hub_name: params.hubName,
-        specialization: params.specialization,
-        assigned_moderator_id: params.assignedModeratorId,
-      });
-      regJson = offline;
-      regData = offline;
-    }
   }
   const user = mapApiUser(regData?.user || regData);
   const directToken = regData?.token || regData?.access_token;

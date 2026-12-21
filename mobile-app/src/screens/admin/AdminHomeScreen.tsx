@@ -61,6 +61,35 @@ export default function AdminHomeScreen({navigation}: Props) {
   const [userStatusFilter, setUserStatusFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectSub, setInspectSub] = useState<SubmissionRecord | null>(null);
+  const [resetTarget, setResetTarget] = useState<AdminUserItem | null>(null);
+  const [resetPwInput, setResetPwInput] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+
+  const handleResetPassword = async () => {
+    if (!resetTarget) {
+      return;
+    }
+    if (resetPwInput.length < 4) {
+      Alert.alert('Invalid Password', 'Password must be at least 4 characters.');
+      return;
+    }
+    setResetBusy(true);
+    try {
+      await updateAdminUser(resetTarget.user_id, {new_password: resetPwInput});
+      const label =
+        resetTarget.full_name || resetTarget.username || resetTarget.user_id;
+      setResetTarget(null);
+      setResetPwInput('');
+      Alert.alert(
+        'Password Updated ✓',
+        `New password saved for ${label}. They can sign in immediately.`,
+      );
+    } catch (err: any) {
+      Alert.alert('Reset Failed', err?.message || 'Could not reset password.');
+    } finally {
+      setResetBusy(false);
+    }
+  };
 
   const loadAll = useCallback(async () => {
     const session = await getAuthSession();
@@ -587,6 +616,27 @@ export default function AdminHomeScreen({navigation}: Props) {
                       </Text>
                     </TouchableOpacity>
                   )}
+                  <TouchableOpacity
+                    style={[
+                      styles.statusToggle,
+                      {
+                        backgroundColor: 'rgba(37, 99, 235, 0.22)',
+                        marginLeft: 6,
+                      },
+                    ]}
+                    onPress={() => {
+                      setResetTarget(u);
+                      setResetPwInput('');
+                    }}>
+                    <Text
+                      style={{
+                        color: '#93C5FD',
+                        fontWeight: '800',
+                        fontSize: 11,
+                      }}>
+                      🔑 Reset PW
+                    </Text>
+                  </TouchableOpacity>
                 </View>
               </View>
             );
@@ -795,6 +845,56 @@ export default function AdminHomeScreen({navigation}: Props) {
                 <Text style={styles.overrideText}>Close</Text>
               </TouchableOpacity>
             </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Reset User Password Modal */}
+      <Modal
+        visible={Boolean(resetTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setResetTarget(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Reset User Password</Text>
+            <Text style={styles.modalSub}>
+              {resetTarget?.full_name || resetTarget?.username} (
+              {resetTarget?.role} ·{' '}
+              {resetTarget?.worker_id ||
+                resetTarget?.email ||
+                resetTarget?.user_id}
+              )
+            </Text>
+            <TextInput
+              value={resetPwInput}
+              onChangeText={setResetPwInput}
+              placeholder="Enter new login password (min 4 chars)"
+              placeholderTextColor="rgba(148,163,184,0.75)"
+              style={[styles.searchInput, {marginBottom: 14}]}
+            />
+            <View style={styles.overrideRow}>
+              <TouchableOpacity
+                style={[styles.overrideBtn, {backgroundColor: '#334155'}]}
+                onPress={() => {
+                  setResetTarget(null);
+                  setResetPwInput('');
+                }}>
+                <Text style={styles.overrideText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.overrideBtn,
+                  {backgroundColor: V4_COLORS.primary},
+                  resetBusy && {opacity: 0.6},
+                ]}
+                disabled={resetBusy}
+                onPress={handleResetPassword}>
+                <Text style={styles.overrideText}>
+                  {resetBusy ? 'Saving…' : 'Save Password'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>

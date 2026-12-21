@@ -902,6 +902,11 @@ export function sandboxAdminUpdateUser(userId, payload) {
   const idx = users.findIndex((u) => u.user_id === userId);
   if (idx < 0) throw new Error('User not found');
   const next = { ...users[idx], ...payload };
+  const rawPw = payload?.new_password ?? payload?.password;
+  if (rawPw !== undefined && String(rawPw).length >= 4) {
+    next.password = String(rawPw);
+  }
+  delete next.new_password;
   if ('assigned_moderator_id' in payload) {
     if (!payload.assigned_moderator_id) {
       next.assigned_moderator_id = null;

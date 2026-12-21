@@ -775,6 +775,7 @@ export async function updateAdminUser(
     role?: string;
     district?: string;
     assigned_moderator_id?: string;
+    new_password?: string;
   },
 ): Promise<AdminUserItem> {
   return withWorkflowFallback(
