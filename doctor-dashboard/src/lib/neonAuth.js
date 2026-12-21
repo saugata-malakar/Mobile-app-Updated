@@ -66,3 +66,23 @@ export async function neonSignOut() {
   if (!neonAuthClient) return;
   await neonAuthClient.signOut();
 }
+
+export async function neonSignInWithGoogle({ callbackURL } = {}) {
+  if (!neonAuthClient) {
+    throw new Error('Neon Auth is not configured (missing VITE_NEON_AUTH_URL).');
+  }
+  const targetCallback =
+    callbackURL ||
+    (typeof window !== 'undefined' ? `${window.location.origin}/login?google_cb=1` : '/login?google_cb=1');
+  const res = await neonAuthClient.signIn.social({
+    provider: 'google',
+    callbackURL: targetCallback,
+  });
+  if (res?.error) {
+    throw new Error(extractAuthError(res.error, 'Google authentication failed.'));
+  }
+  if (res?.data?.url && typeof window !== 'undefined') {
+    window.location.assign(res.data.url);
+  }
+  return res?.data || res;
+}

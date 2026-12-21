@@ -278,9 +278,10 @@ export async function fetchPublicModerators() {
 }
 
 export async function registerUser(payload) {
+  const enriched = { platform: 'website', ...payload };
   const data = await withFallback(
-    () => api.post('/api/v1/auth/register', payload),
-    () => sandboxRegister(payload)
+    () => api.post('/api/v1/auth/register', enriched),
+    () => sandboxRegister(enriched)
   );
   // Only store an active session if the backend/sandbox issued a token (approved)
   if (data?.token && !data?.pending_approval && data?.user?.status !== 'pending') {
@@ -297,6 +298,7 @@ export async function loginUser(identifier, password, role) {
         email: identifier?.trim(),
         password,
         role: role || undefined,
+        platform: 'website',
       }),
     () => sandboxLogin(identifier, password)
   );
@@ -305,7 +307,8 @@ export async function loginUser(identifier, password, role) {
 }
 
 export async function syncNeonAuthUser(payload) {
-  const data = await unwrap(await api.post('/api/v1/auth/neon-sync', payload));
+  const enriched = { platform: 'website', ...payload };
+  const data = await unwrap(await api.post('/api/v1/auth/neon-sync', enriched));
   if (data?.token && !data?.pending_approval && data?.user?.status === 'active') {
     persistUserSession(data);
   }
@@ -626,6 +629,41 @@ export async function fetchAdminRates() {
   return withFallback(
     () => api.get('/api/v1/admin/rates'),
     () => sandboxGetRates()
+  );
+}
+
+export async function fetchAdminLoginLogs() {
+  return withFallback(
+    () => api.get('/api/v1/admin/login-logs'),
+    async () => {
+      const { users } = sandboxAdminUsers({});
+      return {
+        sheet_owner_email: 'malakarg95@gmail.com',
+        live_csv_url: '',
+        total_events: 0,
+        total_users: users.length,
+        logs: [],
+        users,
+        rows: users.map((u) => ({
+          event_time_ist: u.created_at,
+          event_type: 'account_directory',
+          role: u.role,
+          worker_type: u.worker_type || '',
+          full_name: u.full_name,
+          user_id: u.user_id,
+          username: u.username || '',
+          worker_id: u.worker_id || '',
+          email: u.email || '',
+          phone: u.phone || '',
+          status: u.status,
+          district: u.district || 'Paschim Medinipur',
+          hub_name: u.hub_name || 'Midnapore Apex Hub (MMCH)',
+          platform: 'browser_sandbox',
+          auth_method: 'password',
+          detail: 'Registered Account',
+        })),
+      };
+    }
   );
 }
 

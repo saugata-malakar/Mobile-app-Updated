@@ -737,6 +737,52 @@ export async function getAdminStats(): Promise<AdminStats> {
   );
 }
 
+export async function getAdminLoginLogs(): Promise<{
+  sheet_owner_email: string;
+  live_csv_url: string;
+  total_events: number;
+  total_users: number;
+  rows: Array<Record<string, any>>;
+}> {
+  return withWorkflowFallback(
+    async () => {
+      const headers = await authHeaders();
+      const res = await fetchWithTimeout(
+        `${getApiBaseUrl()}/api/v1/admin/login-logs`,
+        {headers},
+        8000,
+      );
+      return parseJsonOrThrow(res);
+    },
+    async () => {
+      const users = await sandbox.sandboxGetAdminUsers();
+      return {
+        sheet_owner_email: 'malakarg95@gmail.com',
+        live_csv_url: '',
+        total_events: 0,
+        total_users: users.length,
+        rows: users.map(u => ({
+          event_time_ist: u.created_at,
+          event_type: 'account_directory',
+          role: u.role,
+          worker_type: u.worker_type || '',
+          full_name: u.full_name,
+          user_id: u.user_id,
+          username: u.username || '',
+          worker_id: u.worker_id || '',
+          email: u.email || '',
+          phone: u.phone || '',
+          status: u.status,
+          district: u.district || 'Paschim Medinipur',
+          hub_name: u.hub_name || 'Midnapore Apex Hub (MMCH)',
+          platform: 'offline_device',
+          auth_method: 'password',
+        })),
+      };
+    },
+  );
+}
+
 export async function getAdminUsers(
   role?: string,
   search?: string,

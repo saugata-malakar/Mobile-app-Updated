@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   SafeAreaView,
@@ -27,6 +28,7 @@ import {
   setMobileSandboxMode,
 } from '../config/api';
 import {
+  completeGoogleLoginFromToken,
   fetchPublicModerators,
   getHomeParamsForRole,
   getHomeRouteForRole,
@@ -176,6 +178,99 @@ export default function PortalLoginScreen() {
       loadModerators();
     });
   }, [checkHealth, loadModerators]);
+
+  const handleIncomingAuthUrl = useCallback(
+    async (rawUrl?: string | null) => {
+      if (!rawUrl || !rawUrl.startsWith('arogyanidaan://auth')) {
+        return;
+      }
+      const queryPart = rawUrl.split('?')[1] || '';
+      const qp: Record<string, string> = {};
+      queryPart.split('&').forEach(pair => {
+        const [k, v] = pair.split('=');
+        if (k) {
+          qp[decodeURIComponent(k)] = decodeURIComponent(v || '');
+        }
+      });
+
+      if (qp.token) {
+        setBusy(true);
+        try {
+          const user = await completeGoogleLoginFromToken(qp.token);
+          if (user) {
+            navigation.replace(
+              getHomeRouteForRole(user.role),
+              getHomeParamsForRole(user),
+            );
+            return;
+          }
+        } catch (err: any) {
+          Alert.alert(
+            'Google Sign-In Error',
+            err?.message || 'Could not finalize Google session.',
+          );
+        } finally {
+          setBusy(false);
+        }
+      } else if (qp.status === 'pending') {
+        const msg =
+          'Your Google account was synced and is awaiting Admin verification before sign-in.';
+        setPendingNotice({
+          name: qp.name || 'Google User',
+          role: (qp.role || selectedRole).replace('_', ' '),
+          message: msg,
+        });
+        Alert.alert('Pending Admin Verification', msg);
+      }
+    },
+    [navigation, selectedRole],
+  );
+
+  useEffect(() => {
+    Linking.getInitialURL()
+      .then(url => handleIncomingAuthUrl(url))
+      .catch(() => {});
+    const sub = Linking.addEventListener('url', ev => {
+      handleIncomingAuthUrl(ev?.url);
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [handleIncomingAuthUrl]);
+
+  const handleGoogleSignIn = useCallback(async () => {
+    const resolvedHub =
+      (hubOption === 'Other' ? customHubName.trim() : hubOption) ||
+      'Midnapore Apex Hub (MMCH)';
+    const parts = [
+      'apk_google=1',
+      `role=${encodeURIComponent(selectedRole)}`,
+      `district=${encodeURIComponent(district.trim() || 'Paschim Medinipur')}`,
+      `hub=${encodeURIComponent(resolvedHub)}`,
+    ];
+    if (selectedRole === 'field_worker') {
+      parts.push(`worker_type=${encodeURIComponent(workerType)}`);
+      if (assignedModeratorId) {
+        parts.push(`mod=${encodeURIComponent(assignedModeratorId)}`);
+      }
+    }
+    const authWebUrl = `https://doctor-dashboard-mu.vercel.app/login?${parts.join('&')}`;
+    try {
+      await Linking.openURL(authWebUrl);
+    } catch {
+      Alert.alert(
+        'Browser Unavailable',
+        `Open this URL in Chrome to sign in with Google:\n${authWebUrl}`,
+      );
+    }
+  }, [
+    assignedModeratorId,
+    customHubName,
+    district,
+    hubOption,
+    selectedRole,
+    workerType,
+  ]);
 
   useEffect(() => {
     if (mode === 'register') {
@@ -551,6 +646,17 @@ export default function PortalLoginScreen() {
                     </Text>
                   )}
                 </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.9}
+                  disabled={busy}
+                  style={[styles.googleBtn, busy && {opacity: 0.6}]}
+                  onPress={handleGoogleSignIn}>
+                  <Text style={styles.googleBtnText}>
+                    🔵 Continue with Google (
+                    {ROLE_CARDS.find(r => r.role === selectedRole)?.title})
+                  </Text>
+                </TouchableOpacity>
               </>
             ) : (
               <>
@@ -750,6 +856,17 @@ export default function PortalLoginScreen() {
                       (Requires Admin Verify)
                     </Text>
                   )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.9}
+                  disabled={busy}
+                  style={[styles.googleBtn, busy && {opacity: 0.6}]}
+                  onPress={handleGoogleSignIn}>
+                  <Text style={styles.googleBtnText}>
+                    🔵 Register / Continue with Google (
+                    {ROLE_CARDS.find(r => r.role === selectedRole)?.title})
+                  </Text>
                 </TouchableOpacity>
               </>
             )}
@@ -1147,6 +1264,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   primaryBtnText: {color: '#FFFFFF', fontWeight: '900', fontSize: 15},
+  googleBtn: {
+    marginTop: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  googleBtnText: {color: '#0F172A', fontSize: 13, fontWeight: '900'},
   demoGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

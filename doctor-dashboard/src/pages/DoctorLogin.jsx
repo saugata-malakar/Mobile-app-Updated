@@ -18,9 +18,14 @@ import {
   neonGetSession,
   neonGetToken,
   neonSignInEmail,
+  neonSignInWithGoogle,
   neonSignOut,
   neonSignUpEmail,
 } from '../lib/neonAuth';
+
+const GOOGLE_SHEET_URL =
+  'https://docs.google.com/spreadsheets/d/1xO54X9a0wVMH1KKlCvtdRdB46x0ydIWXIZ-dnpwgdhk/edit?usp=drivesdk';
+const PENDING_GOOGLE_KEY = 'dc_pending_google_oauth';
 
 const ROLES = [
   {
@@ -111,10 +116,28 @@ function routeForRole(role) {
   }
 }
 
+function readApkLaunchMeta() {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('apk_google') !== '1') return null;
+  const roleId = params.get('role') || 'doctor';
+  const rObj = ROLES.find((r) => r.id === roleId) || ROLES[0];
+  return {
+    isApk: true,
+    roleObj: rObj,
+    role: rObj.id,
+    district: params.get('district') || 'Paschim Medinipur',
+    hubName: params.get('hub') || 'Midnapore Apex Hub (MMCH)',
+    workerType: params.get('worker_type') || 'ASHA',
+    assignedModeratorId: params.get('mod') || '',
+  };
+}
+
 export default function DoctorLogin() {
   const navigate = useNavigate();
+  const [apkLaunchMeta] = useState(() => readApkLaunchMeta());
   const [mode, setMode] = useState('login'); // 'login' | 'register'
-  const [selectedRole, setSelectedRole] = useState(ROLES[0]);
+  const [selectedRole, setSelectedRole] = useState(() => apkLaunchMeta?.roleObj || ROLES[0]);
 
   // Login form state
   const [identifier, setIdentifier] = useState(ROLES[0].demoIdentifier);
@@ -126,13 +149,15 @@ export default function DoctorLogin() {
   const [regPhone, setRegPhone] = useState('');
   const [regUsername, setRegUsername] = useState('');
   const [regPassword, setRegPassword] = useState('');
-  const [workerType, setWorkerType] = useState('ASHA');
-  const [district, setDistrict] = useState('Paschim Medinipur');
+  const [workerType, setWorkerType] = useState(() => apkLaunchMeta?.workerType || 'ASHA');
+  const [district, setDistrict] = useState(() => apkLaunchMeta?.district || 'Paschim Medinipur');
   const [specialization, setSpecialization] = useState('Diabetology & Vascular Wound Care');
   const [hubOption, setHubOption] = useState(HUB_OPTIONS[0]);
   const [customHubName, setCustomHubName] = useState('');
   const [moderators, setModerators] = useState([]);
-  const [assignedModeratorId, setAssignedModeratorId] = useState('');
+  const [assignedModeratorId, setAssignedModeratorId] = useState(
+    () => apkLaunchMeta?.assignedModeratorId || '',
+  );
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -150,21 +175,112 @@ export default function DoctorLogin() {
   const [neonEmail, setNeonEmail] = useState('');
   const [neonPassword, setNeonPassword] = useState('');
   const [neonSession, setNeonSession] = useState(null);
-  const [neonStatusMsg, setNeonStatusMsg] = useState('');
+  const [neonStatusMsg, setNeonStatusMsg] = useState(() =>
+    apkLaunchMeta
+      ? `Ready for Google Sign-In (${apkLaunchMeta.roleObj.title}) — you will return to the Android APK automatically.`
+      : '',
+  );
+  const [apkGoogleMode] = useState(() => Boolean(apkLaunchMeta));
+  const [apkDeepLink, setApkDeepLink] = useState('');
 
   useEffect(() => subscribePwaState(setPwaState), []);
 
   useEffect(() => {
-    if (!neonAuthEnabled) return undefined;
+    if (apkLaunchMeta) {
+      try {
+        localStorage.setItem(PENDING_GOOGLE_KEY, JSON.stringify(apkLaunchMeta));
+      } catch {
+        // ignore storage errors
+      }
+    }
+    if (!neonAuthEnabled || typeof window === 'undefined') return undefined;
+    const params = new URLSearchParams(window.location.search);
     let cancelled = false;
-    neonGetSession()
-      .then((sess) => {
-        if (!cancelled) setNeonSession(sess);
-      })
-      .catch(() => {
-        // ignore session lookup issues on mount
-      });
+
+    const handleGoogleReturn = async () => {
+      const isCallback = params.get('google_cb') === '1';
+      if (isCallback) {
+        window.history.replaceState({}, '', '/login');
+      }
+      const sess = await neonGetSession().catch(() => null);
+      if (cancelled) return;
+      setNeonSession(sess);
+
+      if (isCallback && sess?.user) {
+        setLoading(true);
+        try {
+          let pendingMeta = {};
+          try {
+            const raw = localStorage.getItem(PENDING_GOOGLE_KEY);
+            if (raw) {
+              pendingMeta = JSON.parse(raw);
+              localStorage.removeItem(PENDING_GOOGLE_KEY);
+            }
+          } catch {
+            pendingMeta = {};
+          }
+          const neonToken = await neonGetToken();
+          if (!neonToken) throw new Error('Google session token missing. Please try again.');
+          const u = sess.user;
+          const targetRole = pendingMeta.role || selectedRole.id;
+          const res = await syncNeonAuthUser({
+            neon_token: neonToken,
+            role: targetRole,
+            name: u.name || u.email,
+            email: u.email,
+            district: pendingMeta.district || district || 'Paschim Medinipur',
+            hub_name: pendingMeta.hubName || 'Midnapore Apex Hub (MMCH)',
+            worker_type: targetRole === 'field_worker' ? pendingMeta.workerType || workerType : undefined,
+            assigned_moderator_id:
+              targetRole === 'field_worker' ? pendingMeta.assignedModeratorId || undefined : undefined,
+            platform: pendingMeta.isApk ? 'apk' : 'website',
+            auth_method: 'google_oauth',
+          });
+
+          if (pendingMeta.isApk) {
+            const deepUrl = res?.token
+              ? `arogyanidaan://auth?token=${encodeURIComponent(res.token)}`
+              : `arogyanidaan://auth?status=pending&name=${encodeURIComponent(
+                  res?.user?.full_name || u.name || u.email,
+                )}&role=${encodeURIComponent(res?.user?.role || targetRole)}`;
+            setApkDeepLink(deepUrl);
+            window.location.href = deepUrl;
+            if (!res?.token) {
+              setPendingNotice({
+                name: res?.user?.full_name || u.name || u.email,
+                role: res?.user?.role || targetRole,
+                workerId: res?.user?.worker_id || res?.user?.user_id || u.id,
+                message:
+                  res?.message ||
+                  'Google account synced and sent to Admin for verification.',
+              });
+            }
+            return;
+          }
+
+          if (res?.pending_approval || res?.user?.status === 'pending' || !res?.token) {
+            setPendingNotice({
+              name: res?.user?.full_name || u.name || u.email,
+              role: res?.user?.role || targetRole,
+              workerId: res?.user?.worker_id || res?.user?.user_id || u.id,
+              message:
+                res?.message ||
+                'Google account synced to Neon Postgres. Admin can approve it on both Website & APK.',
+            });
+            return;
+          }
+          navigate(routeForRole(res?.user?.role || targetRole));
+        } catch (err) {
+          setErrorMsg(err?.response?.data?.detail || err?.message || 'Google authentication sync failed.');
+        } finally {
+          if (!cancelled) setLoading(false);
+        }
+      }
+    };
+
+    handleGoogleReturn();
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [neonAuthEnabled]);
 
   const handleInstallApp = async () => {
@@ -278,6 +394,48 @@ export default function DoctorLogin() {
     setIdentifier(demo.identifier);
     setPassword(demo.password);
     await performLogin(demo.identifier, demo.password, demo.role);
+  };
+
+  const handleGoogleSignIn = async () => {
+    setErrorMsg('');
+    if (!neonAuthEnabled) {
+      setErrorMsg('Google Authentication requires VITE_NEON_AUTH_URL configured.');
+      return;
+    }
+    setLoading(true);
+    try {
+      let existingMeta = {};
+      try {
+        const raw = localStorage.getItem(PENDING_GOOGLE_KEY);
+        if (raw) existingMeta = JSON.parse(raw);
+      } catch {
+        existingMeta = {};
+      }
+      const resolvedHub =
+        (hubOption === 'Other' ? customHubName.trim() : hubOption) ||
+        existingMeta.hubName ||
+        'Midnapore Apex Hub (MMCH)';
+      localStorage.setItem(
+        PENDING_GOOGLE_KEY,
+        JSON.stringify({
+          isApk: Boolean(apkGoogleMode || existingMeta.isApk),
+          role: selectedRole.id,
+          district: district.trim() || existingMeta.district || 'Paschim Medinipur',
+          hubName: resolvedHub,
+          workerType: selectedRole.id === 'field_worker' ? workerType : undefined,
+          assignedModeratorId:
+            selectedRole.id === 'field_worker'
+              ? assignedModeratorId || existingMeta.assignedModeratorId || undefined
+              : undefined,
+        }),
+      );
+      await neonSignInWithGoogle({
+        callbackURL: `${window.location.origin}/login?google_cb=1`,
+      });
+    } catch (err) {
+      setErrorMsg(err?.message || 'Could not launch Google Sign-In.');
+      setLoading(false);
+    }
   };
 
   const handleNeonAuthSubmit = async (e) => {
@@ -709,6 +867,41 @@ export default function DoctorLogin() {
             </div>
           )}
 
+          {apkDeepLink && (
+            <div className="p-4 rounded-xl bg-blue-950/50 border border-blue-600/60 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold text-blue-200">
+                  📱 Google Authentication Complete — Return to Arogya Nidaan APK
+                </p>
+                <p className="text-[11px] text-slate-300 mt-0.5">
+                  If the Android app did not open automatically, tap the button below.
+                </p>
+              </div>
+              <a
+                href={apkDeepLink}
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold"
+              >
+                Open Arogya Nidaan App →
+              </a>
+            </div>
+          )}
+
+          {apkGoogleMode && !apkDeepLink && (
+            <div className="p-3.5 rounded-xl bg-sky-950/40 border border-sky-600/50 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-sky-200 font-semibold">
+                📱 Completing Google Sign-In for Arogya Nidaan APK ({selectedRole.title})
+              </p>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleGoogleSignIn}
+                className="px-4 py-2 rounded-lg bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs shadow"
+              >
+                🔵 Continue with Google
+              </button>
+            </div>
+          )}
+
           {mode === 'neon-auth' ? (
             <div className="space-y-4">
               <div className="p-4 rounded-xl bg-emerald-950/25 border border-emerald-700/40 flex flex-wrap items-center justify-between gap-2">
@@ -857,6 +1050,17 @@ export default function DoctorLogin() {
                       ? 'Create Account via Neon Auth'
                       : 'Sign In via Neon Auth'}
                   </button>
+
+                  {neonAuthEnabled && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={handleGoogleSignIn}
+                      className="w-full py-2.5 px-4 rounded-lg font-bold text-slate-900 bg-white hover:bg-slate-100 transition-colors text-xs flex items-center justify-center gap-2 shadow"
+                    >
+                      <span>🔵</span> Continue with Google ({selectedRole.title})
+                    </button>
+                  )}
                 </form>
               )}
             </div>
@@ -900,6 +1104,17 @@ export default function DoctorLogin() {
                 >
                   {loading ? 'Authenticating…' : `Sign In as ${selectedRole.title}`}
                 </button>
+
+                {neonAuthEnabled && (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={handleGoogleSignIn}
+                    className="w-full py-2.5 px-4 rounded-lg font-bold text-slate-900 bg-white hover:bg-slate-100 transition-colors flex items-center justify-center gap-2 text-xs shadow"
+                  >
+                    <span>🔵</span> Continue with Google ({selectedRole.title})
+                  </button>
+                )}
               </form>
 
               {/* 1-Click Quick Login Buttons */}
@@ -1109,13 +1324,34 @@ export default function DoctorLogin() {
               >
                 {loading ? 'Creating Account…' : `Register & Enter ${selectedRole.title} Portal`}
               </button>
+
+              {neonAuthEnabled && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={handleGoogleSignIn}
+                  className="w-full py-2.5 px-4 rounded-lg font-bold text-slate-900 bg-white hover:bg-slate-100 transition-colors flex items-center justify-center gap-2 text-xs shadow"
+                >
+                  <span>🔵</span> Register / Continue with Google ({selectedRole.title})
+                </button>
+              )}
             </form>
           )}
         </div>
 
         <div className="mt-5 text-center text-slate-500 text-[11px] space-y-0.5">
           <p>Indian Institute of Technology Kharagpur · Center for Healthcare Informatics</p>
-          <p>Midnapore Medical College & Hospital · DPDP Act 2023 Statutory Standard</p>
+          <p>
+            Midnapore Medical College & Hospital · DPDP Act 2023 Statutory Standard ·{' '}
+            <a
+              href={GOOGLE_SHEET_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="text-slate-400 hover:text-blue-400 underline"
+            >
+              Admin Login Audit Sheet
+            </a>
+          </p>
         </div>
       </div>
     </div>

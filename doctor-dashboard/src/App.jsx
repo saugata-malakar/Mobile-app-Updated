@@ -19,6 +19,7 @@ import PatientPortal from './pages/PatientPortal';
 import MobileAppSimulator from './pages/MobileAppSimulator';
 
 import AdminDashboard from './pages/AdminDashboard';
+import AdminLoginLogsPage from './pages/AdminLoginLogsPage';
 import AdminUsersPage from './pages/AdminUsersPage';
 import AdminSubmissionsPage from './pages/AdminSubmissionsPage';
 import AdminPaymentsPage from './pages/AdminPaymentsPage';
@@ -85,6 +86,7 @@ function AppShell() {
         {/* Admin Routes */}
         <Route path="/admin-overview" element={<AdminDashboard />} />
         <Route path="/admin/users" element={<AdminUsersPage />} />
+        <Route path="/admin/login-logs" element={<AdminLoginLogsPage />} />
         <Route path="/admin/submissions" element={<AdminSubmissionsPage />} />
         <Route path="/admin/payments" element={<AdminPaymentsPage />} />
 

@@ -197,6 +197,8 @@ export function serializeUser(row: Record<string, any>): Record<string, any> {
     assigned_moderator_id: row.assigned_moderator_id ?? null,
     assigned_moderator_name: row.assigned_moderator_name ?? null,
     profile_prefs: profilePrefs,
+    last_login_at: row.last_login_at ?? null,
+    last_login_platform: row.last_login_platform ?? null,
     status: row.status || 'active',
     created_at: row.created_at,
   };
@@ -232,6 +234,33 @@ export async function ensureSchema(): Promise<void> {
         `);
         await client.query(`
           ALTER TABLE app_users ADD COLUMN IF NOT EXISTS profile_prefs TEXT
+        `);
+        await client.query(`
+          ALTER TABLE app_users ADD COLUMN IF NOT EXISTS last_login_at TEXT
+        `);
+        await client.query(`
+          ALTER TABLE app_users ADD COLUMN IF NOT EXISTS last_login_platform TEXT
+        `);
+        await client.query(`
+          CREATE TABLE IF NOT EXISTS login_audit_logs (
+            event_id TEXT PRIMARY KEY,
+            event_type TEXT,
+            user_id TEXT,
+            full_name TEXT,
+            role TEXT,
+            worker_type TEXT,
+            email TEXT,
+            phone TEXT,
+            username TEXT,
+            worker_id TEXT,
+            district TEXT,
+            hub_name TEXT,
+            status TEXT,
+            platform TEXT,
+            auth_method TEXT,
+            detail TEXT,
+            created_at TEXT
+          )
         `);
         await client.query(`
           CREATE TABLE IF NOT EXISTS workflow_submissions (
@@ -495,4 +524,94 @@ export async function getUserFromAuthHeader(authHeader?: string | null): Promise
 
 export function uidHex(prefix: string, bytes = 5): string {
   return `${prefix}_${crypto.randomBytes(bytes).toString('hex').toUpperCase()}`;
+}
+
+export function getSheetFeedKey(): string {
+  return crypto
+    .createHmac('sha256', SECRET_KEY)
+    .update('arogya-nidaan-live-sheet-v1')
+    .digest('hex')
+    .slice(0, 32);
+}
+
+export function verifySheetFeedKey(candidate?: string | null): boolean {
+  const clean = cleanStr(candidate);
+  if (!clean) return false;
+  const expected = getSheetFeedKey();
+  const a = Buffer.from(clean, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export async function recordLoginAuditEvent(opts: {
+  event_type: string;
+  user?: Record<string, any> | null;
+  identifier?: string | null;
+  role?: string | null;
+  platform?: string | null;
+  auth_method?: string | null;
+  detail?: string | null;
+}): Promise<void> {
+  try {
+    const eventId = uidHex('LOG', 5);
+    const nowIso = new Date().toISOString();
+    const u = opts.user || {};
+    const row = {
+      event_id: eventId,
+      event_type: String(opts.event_type || 'login'),
+      user_id: cleanStr(u.user_id) || cleanStr(opts.identifier) || null,
+      full_name: cleanStr(u.full_name) || cleanStr(opts.identifier) || 'Unknown User',
+      role: cleanStr(u.role) || cleanStr(opts.role) || null,
+      worker_type: cleanStr(u.worker_type) || null,
+      email: cleanStr(u.email) || null,
+      phone: cleanStr(u.phone) || null,
+      username: cleanStr(u.username) || null,
+      worker_id: cleanStr(u.worker_id) || null,
+      district: cleanStr(u.district) || 'Paschim Medinipur',
+      hub_name: cleanStr(u.hub_name) || 'Midnapore Apex Hub (MMCH)',
+      status: cleanStr(u.status) || null,
+      platform: cleanStr(opts.platform) || 'website',
+      auth_method: cleanStr(opts.auth_method) || 'password',
+      detail: cleanStr(opts.detail) || null,
+      created_at: nowIso,
+    };
+
+    await pool.query(
+      `INSERT INTO login_audit_logs (
+         event_id, event_type, user_id, full_name, role, worker_type,
+         email, phone, username, worker_id, district, hub_name,
+         status, platform, auth_method, detail, created_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+      [
+        row.event_id,
+        row.event_type,
+        row.user_id,
+        row.full_name,
+        row.role,
+        row.worker_type,
+        row.email,
+        row.phone,
+        row.username,
+        row.worker_id,
+        row.district,
+        row.hub_name,
+        row.status,
+        row.platform,
+        row.auth_method,
+        row.detail,
+        row.created_at,
+      ]
+    );
+
+    const webhookUrl = cleanStr(process.env.GOOGLE_SHEET_WEBHOOK_URL);
+    if (webhookUrl) {
+      fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(row),
+      }).catch(() => {});
+    }
+  } catch {
+    // Non-blocking audit logging
+  }
 }

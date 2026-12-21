@@ -66,6 +66,7 @@ export default function Layout({ doctor, children }) {
         icon: '👥',
         badge: pendingUserCount > 0 ? pendingUserCount : null,
       },
+      { to: '/admin/login-logs', label: 'Live Login Sheet', icon: '📊' },
       { to: '/admin/submissions', label: 'Submissions & Photos', icon: '🖼️' },
       { to: '/admin/payments', label: 'Payments & ₹ Ledger', icon: '💰' },
       { to: '/', label: 'Doctor Triage Hub', icon: '⚡' },

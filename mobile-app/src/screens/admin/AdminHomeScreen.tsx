@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Linking,
   Modal,
   RefreshControl,
   SafeAreaView,
@@ -27,6 +28,7 @@ import {getAuthSession, logoutV4} from '../../services/authService';
 import {
   approveAdminUser,
   creditAdminPayment,
+  getAdminLoginLogs,
   getAdminPayments,
   getAdminStats,
   getAdminSubmissions,
@@ -44,7 +46,10 @@ type Props = {
   navigation: NativeStackNavigationProp<any>;
 };
 
-type AdminTab = 'overview' | 'users' | 'submissions' | 'payments';
+type AdminTab = 'overview' | 'users' | 'submissions' | 'payments' | 'logs';
+
+const GOOGLE_SHEET_URL =
+  'https://docs.google.com/spreadsheets/d/1xO54X9a0wVMH1KKlCvtdRdB46x0ydIWXIZ-dnpwgdhk/edit?usp=drivesdk';
 
 export default function AdminHomeScreen({navigation}: Props) {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -53,6 +58,7 @@ export default function AdminHomeScreen({navigation}: Props) {
   const [users, setUsers] = useState<AdminUserItem[]>([]);
   const [submissions, setSubmissions] = useState<SubmissionRecord[]>([]);
   const [payments, setPayments] = useState<PaymentItem[]>([]);
+  const [loginRows, setLoginRows] = useState<Array<Record<string, any>>>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -95,7 +101,7 @@ export default function AdminHomeScreen({navigation}: Props) {
     const session = await getAuthSession();
     setUser(session?.user || null);
     try {
-      const [s, u, subs, pays] = await Promise.all([
+      const [s, u, subs, pays, logsData] = await Promise.all([
         getAdminStats().catch(() => null),
         getAdminUsers(
           roleFilter || undefined,
@@ -111,11 +117,13 @@ export default function AdminHomeScreen({navigation}: Props) {
           roleFilter || undefined,
           statusFilter || undefined,
         ).catch(() => []),
+        getAdminLoginLogs().catch(() => ({rows: []})),
       ]);
       setStats(s);
       setUsers(u);
       setSubmissions(subs);
       setPayments(pays);
+      setLoginRows(Array.isArray(logsData?.rows) ? logsData.rows : []);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -332,8 +340,9 @@ export default function AdminHomeScreen({navigation}: Props) {
             [
               {key: 'overview', label: 'Overview'},
               {key: 'users', label: 'Users'},
-              {key: 'submissions', label: 'Submissions'},
-              {key: 'payments', label: 'Payments'},
+              {key: 'submissions', label: 'Cases'},
+              {key: 'payments', label: 'Payouts'},
+              {key: 'logs', label: 'Sheet'},
             ] as const
           ).map(t => (
             <TouchableOpacity
@@ -758,6 +767,64 @@ export default function AdminHomeScreen({navigation}: Props) {
               </View>
             </View>
           ))}
+
+        {tab === 'logs' && (
+          <>
+            <TouchableOpacity
+              style={[
+                styles.rowCard,
+                {
+                  borderColor: 'rgba(16, 185, 129, 0.55)',
+                  backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                },
+              ]}
+              onPress={() => Linking.openURL(GOOGLE_SHEET_URL)}>
+              <Text style={[styles.rowTitle, {color: '#6EE7B7'}]}>
+                📊 Open Live Google Sheet (malakarg95@gmail.com) →
+              </Text>
+              <Text style={styles.rowSub}>
+                Auto-synced live via Neon Postgres · All Admin, Moderator,
+                Doctor, ASHA/ICDS/CHO &amp; Patient logins
+              </Text>
+            </TouchableOpacity>
+            {loginRows.slice(0, 60).map((r, idx) => (
+              <View
+                key={`${r.user_id}-${r.created_at}-${idx}`}
+                style={styles.rowCard}>
+                <View style={styles.rowTop}>
+                  <View style={{flex: 1}}>
+                    <Text style={styles.rowTitle}>
+                      {r.full_name || r.user_id || 'User'} · {r.role || 'user'}
+                      {r.worker_type ? ` (${r.worker_type})` : ''}
+                    </Text>
+                    <Text style={styles.rowSub}>
+                      {r.email || r.phone || r.username || r.worker_id || '—'} ·{' '}
+                      {String(r.platform || 'website').toUpperCase()} ·{' '}
+                      {r.auth_method || 'password'}
+                    </Text>
+                    <Text style={[styles.rowSub, {color: '#93C5FD'}]}>
+                      {r.event_time_ist || r.created_at} ·{' '}
+                      {r.district || 'Paschim Medinipur'}
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.badge,
+                      {backgroundColor: 'rgba(59, 130, 246, 0.22)'},
+                    ]}>
+                    <Text
+                      style={[
+                        styles.badgeText,
+                        {color: '#93C5FD', textTransform: 'uppercase'},
+                      ]}>
+                      {String(r.event_type || 'login').replace(/_/g, ' ')}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            ))}
+          </>
+        )}
       </ScrollView>
 
       {/* Submission Inspector & Override Modal */}

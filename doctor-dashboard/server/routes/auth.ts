@@ -7,6 +7,7 @@ import {
   getUserFromAuthHeader,
   hashPassword,
   pool,
+  recordLoginAuditEvent,
   serializeUser,
   uidHex,
   verifyNeonAuthJwt,
@@ -169,6 +170,13 @@ authRoutes.post('/api/v1/auth/register', async (c) => {
 
   const rowRes = await pool.query(`SELECT * FROM app_users WHERE user_id = $1`, [userId]);
   const user = serializeUser(rowRes.rows[0]);
+  await recordLoginAuditEvent({
+    event_type: 'register',
+    user,
+    platform: cleanStr(body.platform) || 'website',
+    auth_method: 'password',
+    detail: 'Registered — awaiting Admin verification',
+  });
   return c.json(
     {
       status: 'pending_verification',
@@ -199,6 +207,7 @@ authRoutes.post('/api/v1/auth/login', async (c) => {
   const identDigits = ident.replace(/[^0-9]/g, '');
   const tail10 = identDigits.length >= 10 ? identDigits.slice(-10) : '';
   const reqRole = cleanStr(body.role)?.toLowerCase() || '';
+  const platform = cleanStr(body.platform) || 'website';
 
   const res = await pool.query(
     `SELECT * FROM app_users
@@ -225,11 +234,20 @@ authRoutes.post('/api/v1/auth/login', async (c) => {
 
   if (!row) {
     const hasNeonOnly = res.rows.length > 0 && res.rows.every((r) => !r.password_hash);
+    await recordLoginAuditEvent({
+      event_type: 'failed_login',
+      user: res.rows[0] || null,
+      identifier: ident,
+      role: reqRole || null,
+      platform,
+      auth_method: 'password',
+      detail: hasNeonOnly ? 'Neon/Google account without local password' : 'Invalid credentials',
+    });
     if (hasNeonOnly) {
       return c.json(
         {
           detail:
-            'This account was registered via Neon Email Auth without a local password. Use Neon Email Auth tab or ask Admin to reset your password.',
+            'This account was registered via Google / Neon Auth without a local password. Click "Continue with Google" or ask Admin to set a password.',
         },
         401
       );
@@ -238,25 +256,61 @@ authRoutes.post('/api/v1/auth/login', async (c) => {
   }
 
   if (reqRole && row.role !== reqRole && !(reqRole === 'admin' && row.role === 'admin')) {
+    await recordLoginAuditEvent({
+      event_type: 'blocked_login',
+      user: row,
+      platform,
+      auth_method: 'password',
+      detail: `Role mismatch (selected '${reqRole}', account '${row.role}')`,
+    });
     return c.json(
       { detail: `Account belongs to role '${row.role}', not '${reqRole}'` },
       403
     );
   }
   if (row.status === 'pending') {
+    await recordLoginAuditEvent({
+      event_type: 'blocked_login',
+      user: row,
+      platform,
+      auth_method: 'password',
+      detail: 'Blocked: pending Admin verification',
+    });
     return c.json(
       { detail: 'Account is pending Admin verification. Please wait for Administrator approval before logging in.' },
       403
     );
   }
   if (row.status !== 'active') {
+    await recordLoginAuditEvent({
+      event_type: 'blocked_login',
+      user: row,
+      platform,
+      auth_method: 'password',
+      detail: `Blocked: account is ${row.status}`,
+    });
     return c.json(
       { detail: `Account is ${row.status}. Contact Administrator.` },
       403
     );
   }
 
+  const nowLogin = new Date().toISOString();
+  await pool.query(
+    `UPDATE app_users SET last_login_at = $1, last_login_platform = $2 WHERE user_id = $3`,
+    [nowLogin, platform, row.user_id]
+  );
+  row.last_login_at = nowLogin;
+  row.last_login_platform = platform;
+
   const user = serializeUser(row);
+  await recordLoginAuditEvent({
+    event_type: 'login',
+    user,
+    platform,
+    auth_method: 'password',
+    detail: 'Signed in successfully',
+  });
   const token = createJwt(row);
   return c.json({
     status: 'success',
@@ -383,6 +437,9 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
     return c.json({ detail: 'Neon Auth token missing email claim' }, 400);
   }
 
+  const platform = cleanStr(body.platform) || 'website';
+  const authMethod = cleanStr(body.auth_method) || 'google_oauth';
+
   const existing = await pool.query(
     `SELECT * FROM app_users WHERE LOWER(COALESCE(email, '')) = LOWER($1) LIMIT 1`,
     [email]
@@ -390,32 +447,74 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
 
   if (existing.rows[0]) {
     const row = existing.rows[0];
-    const user = serializeUser(row);
     if (row.status !== 'active') {
+      const pendingUser = serializeUser(row);
+      await recordLoginAuditEvent({
+        event_type: 'blocked_login',
+        user: pendingUser,
+        platform,
+        auth_method: authMethod,
+        detail: `Google/Neon login waiting on Admin (${row.status})`,
+      });
       return c.json({
         status: 'pending_verification',
         data: {
-          user,
+          user: pendingUser,
           pending_approval: row.status === 'pending',
           message: `Account is ${row.status}. Admin approval is required before clinical portal access.`,
         },
       });
     }
+    const nowLogin = new Date().toISOString();
+    await pool.query(
+      `UPDATE app_users SET last_login_at = $1, last_login_platform = $2 WHERE user_id = $3`,
+      [nowLogin, platform, row.user_id]
+    );
+    row.last_login_at = nowLogin;
+    row.last_login_platform = platform;
+    const user = serializeUser(row);
+    await recordLoginAuditEvent({
+      event_type: 'google_login',
+      user,
+      platform,
+      auth_method: authMethod,
+      detail: 'Signed in via Google / Neon Auth',
+    });
     const token = createJwt(row);
     return c.json({ status: 'success', data: { token, refresh_token: token, role: user.role, user } });
   }
 
   const requestedRole = String(body.role || 'doctor').trim().toLowerCase();
   const role = ALLOWED_ROLES.has(requestedRole) ? requestedRole : 'doctor';
+  const workerType =
+    role === 'field_worker'
+      ? (cleanStr(body.worker_type) || 'ASHA').toUpperCase()
+      : null;
+  let assignedModId: string | null = null;
+  let assignedModName: string | null = null;
+  const reqModId = cleanStr(body.assigned_moderator_id);
+  if (role === 'field_worker' && reqModId) {
+    const modRes = await pool.query(
+      `SELECT user_id, full_name FROM app_users WHERE LOWER(user_id) = LOWER($1) AND role = 'moderator' LIMIT 1`,
+      [reqModId]
+    );
+    if (modRes.rows[0]) {
+      assignedModId = modRes.rows[0].user_id;
+      assignedModName = modRes.rows[0].full_name;
+    }
+  }
+
   const fullName = cleanStr(claims.name || body.name || email.split('@')[0]) || 'Clinician';
-  const userId = uidHex(role === 'field_worker' ? 'ASHA' : role.slice(0, 3).toUpperCase(), 4);
+  const prefix = role === 'field_worker' ? workerType || 'ASHA' : role.slice(0, 3).toUpperCase();
+  const userId = uidHex(prefix, 4);
   const nowIso = new Date().toISOString();
 
   await pool.query(
     `INSERT INTO app_users (
        user_id, email, username, worker_id, password_hash,
-       full_name, role, district, hub_name, status, created_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10)
+       full_name, role, worker_type, district, hub_name,
+       assigned_moderator_id, assigned_moderator_name, status, created_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'pending', $13)
      ON CONFLICT DO NOTHING`,
     [
       userId,
@@ -425,21 +524,31 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
       '',
       fullName,
       role,
+      workerType,
       cleanStr(body.district) || 'Paschim Medinipur',
       cleanStr(body.hub_name) || 'Midnapore Apex Hub (MMCH)',
+      assignedModId,
+      assignedModName,
       nowIso,
     ]
   );
 
   const created = await pool.query(`SELECT * FROM app_users WHERE user_id = $1`, [userId]);
   const user = serializeUser(created.rows[0]);
+  await recordLoginAuditEvent({
+    event_type: 'google_register',
+    user,
+    platform,
+    auth_method: authMethod,
+    detail: 'Registered via Google / Neon Auth — pending Admin verification',
+  });
   return c.json(
     {
       status: 'pending_verification',
       data: {
         user,
         pending_approval: true,
-        message: 'Neon Auth identity linked. Pending Admin verification before clinical portal access.',
+        message: 'Google account linked. Pending Admin verification before clinical portal access.',
       },
     },
     201

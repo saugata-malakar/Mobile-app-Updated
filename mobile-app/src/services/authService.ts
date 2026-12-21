@@ -251,6 +251,7 @@ export async function loginWithIdentifier(
   const body: Record<string, unknown> = {
     identifier: trimmed,
     password,
+    platform: 'apk',
   };
   if (roleHint) {
     body.role = roleHint;
@@ -309,6 +310,7 @@ export async function registerUserV4(
     full_name: params.fullName.trim(),
     password: params.password,
     role: params.role,
+    platform: 'apk',
   };
   if (params.email?.trim()) {
     payload.email = params.email.trim();
@@ -455,6 +457,30 @@ export async function fetchCurrentProfile(): Promise<UserProfile | null> {
     const offlineRaw = await sandbox.sandboxGetUserByToken(token);
     return offlineRaw ? mapApiUser(offlineRaw) : null;
   }
+}
+
+export async function completeGoogleLoginFromToken(
+  token: string,
+): Promise<UserProfile | null> {
+  const clean = String(token || '').trim();
+  if (!clean) {
+    return null;
+  }
+  const res = await fetchWithTimeout(
+    `${getApiBaseUrl()}/api/v1/auth/me`,
+    {
+      headers: {Authorization: `Bearer ${clean}`},
+    },
+    10000,
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+  const raw = await res.json();
+  const user = mapApiUser(raw?.data ?? raw);
+  await saveAuthSession({token: clean, user});
+  setMobileSandboxMode(false);
+  return user;
 }
 
 export async function updateMyProfileV4(

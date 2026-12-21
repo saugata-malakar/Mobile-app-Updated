@@ -4,12 +4,15 @@ import {
   DEFAULT_RATES,
   fetchSubmissionFull,
   getRates,
+  getSheetFeedKey,
   hashPassword,
   hydrateSubmissionRow,
   pool,
+  recordLoginAuditEvent,
   recordPayment,
   serializeUser,
   uidHex,
+  verifySheetFeedKey,
 } from '../db';
 import { requireUser } from './auth';
 
@@ -174,18 +177,32 @@ adminRoutes.patch('/api/v1/admin/users/:userId', async (c) => {
 });
 
 adminRoutes.post('/api/v1/admin/users/:userId/approve', async (c) => {
-  const { error } = await requireUser(c.req.header('authorization'), new Set(['admin']));
+  const { user: adminUser, error } = await requireUser(c.req.header('authorization'), new Set(['admin']));
   if (error) return c.json({ detail: error.detail }, error.status as any);
   const user = await patchAdminUser(c.req.param('userId'), { status: 'active' });
   if (!user) return c.json({ detail: 'User not found' }, 404);
+  await recordLoginAuditEvent({
+    event_type: 'admin_approved',
+    user,
+    platform: 'admin_control',
+    auth_method: 'admin_gate',
+    detail: `Verified & approved by ${adminUser?.full_name || 'Admin'}`,
+  });
   return c.json({ user });
 });
 
 adminRoutes.post('/api/v1/admin/users/:userId/reject', async (c) => {
-  const { error } = await requireUser(c.req.header('authorization'), new Set(['admin']));
+  const { user: adminUser, error } = await requireUser(c.req.header('authorization'), new Set(['admin']));
   if (error) return c.json({ detail: error.detail }, error.status as any);
   const user = await patchAdminUser(c.req.param('userId'), { status: 'rejected' });
   if (!user) return c.json({ detail: 'User not found' }, 404);
+  await recordLoginAuditEvent({
+    event_type: 'admin_rejected',
+    user,
+    platform: 'admin_control',
+    auth_method: 'admin_gate',
+    detail: `Rejected by ${adminUser?.full_name || 'Admin'}`,
+  });
   return c.json({ user });
 });
 
@@ -484,5 +501,144 @@ adminRoutes.get('/api/v1/admin/export', async (c) => {
     submissions,
     payments: paysRes.rows,
     rates,
+  });
+});
+
+function formatIst(iso?: string | null): string {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
+  } catch {
+    return String(iso);
+  }
+}
+
+async function buildLiveSheetRows() {
+  const [logsRes, usersRes] = await Promise.all([
+    pool.query(`SELECT * FROM login_audit_logs ORDER BY created_at DESC LIMIT 500`),
+    pool.query(`SELECT * FROM app_users ORDER BY created_at DESC`),
+  ]);
+  const users = usersRes.rows.map(serializeUser);
+  const logs = logsRes.rows;
+
+  const combined = [
+    ...logs.map((l: any) => ({
+      event_time_ist: formatIst(l.created_at),
+      event_type: l.event_type,
+      role: l.role || '',
+      worker_type: l.worker_type || '',
+      full_name: l.full_name || '',
+      user_id: l.user_id || '',
+      username: l.username || '',
+      worker_id: l.worker_id || '',
+      email: l.email || '',
+      phone: l.phone || '',
+      status: l.status || '',
+      district: l.district || 'Paschim Medinipur',
+      hub_name: l.hub_name || 'Midnapore Apex Hub (MMCH)',
+      platform: l.platform || 'website',
+      auth_method: l.auth_method || 'password',
+      detail: l.detail || '',
+      created_at: l.created_at,
+    })),
+    ...users.map((u: any) => ({
+      event_time_ist: formatIst(u.last_login_at || u.created_at),
+      event_type: u.last_login_at ? 'account_last_login' : 'account_directory',
+      role: u.role || '',
+      worker_type: u.worker_type || '',
+      full_name: u.full_name || '',
+      user_id: u.user_id || '',
+      username: u.username || '',
+      worker_id: u.worker_id || '',
+      email: u.email || '',
+      phone: u.phone || '',
+      status: u.status || '',
+      district: u.district || 'Paschim Medinipur',
+      hub_name: u.hub_name || 'Midnapore Apex Hub (MMCH)',
+      platform: u.last_login_platform || 'neon_postgres',
+      auth_method: u.email ? 'email/password/google' : 'password',
+      detail: u.assigned_moderator_name ? `Under Mod: ${u.assigned_moderator_name}` : 'Registered Account',
+      created_at: u.last_login_at || u.created_at,
+    })),
+  ];
+
+  return { combined, logs, users };
+}
+
+adminRoutes.get('/api/v1/admin/login-logs', async (c) => {
+  const { error } = await requireUser(c.req.header('authorization'), new Set(['admin']));
+  if (error) return c.json({ detail: error.detail }, error.status as any);
+
+  const { combined, logs, users } = await buildLiveSheetRows();
+  const origin = new URL(c.req.url).origin;
+  const sheetKey = getSheetFeedKey();
+
+  return c.json({
+    sheet_owner_email: 'malakarg95@gmail.com',
+    live_csv_url: `${origin}/api/v1/admin/live-sheet.csv?key=${sheetKey}`,
+    total_events: logs.length,
+    total_users: users.length,
+    logs,
+    users,
+    rows: combined,
+  });
+});
+
+adminRoutes.get('/api/v1/admin/live-sheet.csv', async (c) => {
+  const qKey = c.req.query('key');
+  if (!verifySheetFeedKey(qKey)) {
+    const { error } = await requireUser(c.req.header('authorization'), new Set(['admin']));
+    if (error) return c.json({ detail: error.detail }, error.status as any);
+  }
+
+  const { combined } = await buildLiveSheetRows();
+  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const headers = [
+    'Event Time (IST)',
+    'Event Type',
+    'Role',
+    'Worker Cadre',
+    'Full Name',
+    'User ID',
+    'Username',
+    'Worker ID',
+    'Email',
+    'Phone',
+    'Account Status',
+    'District',
+    'Hospital / Hub',
+    'Platform',
+    'Auth Method',
+    'Details',
+  ];
+  const lines = [headers.join(',')];
+  for (const r of combined) {
+    lines.push(
+      [
+        r.event_time_ist,
+        r.event_type,
+        r.role,
+        r.worker_type,
+        r.full_name,
+        r.user_id,
+        r.username,
+        r.worker_id,
+        r.email,
+        r.phone,
+        r.status,
+        r.district,
+        r.hub_name,
+        r.platform,
+        r.auth_method,
+        r.detail,
+      ]
+        .map(esc)
+        .join(',')
+    );
+  }
+  return c.body(lines.join('\n'), 200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Disposition': 'inline; filename="arogya_nidaan_live_logins.csv"',
   });
 });
