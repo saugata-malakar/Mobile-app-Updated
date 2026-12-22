@@ -180,6 +180,27 @@ export const V4_COLORS = {
   chipBg: 'rgba(30, 41, 59, 0.9)',
 };
 
+export const V4_LIGHT_COLORS = {
+  bg: '#F1F5F9',
+  card: '#FFFFFF',
+  cardBorder: '#CBD5E1',
+  primary: '#2563EB',
+  primaryDark: '#1D4ED8',
+  success: '#16A34A',
+  warning: '#D97706',
+  danger: '#DC2626',
+  text: '#0F172A',
+  mutedText: '#475569',
+  inputBg: '#F8FAFC',
+  chipBg: '#E2E8F0',
+};
+
+export type AppThemeMode = 'dark' | 'light';
+
+export function getThemePalette(mode: AppThemeMode) {
+  return mode === 'light' ? V4_LIGHT_COLORS : V4_COLORS;
+}
+
 export function roleDisplayTitle(role: AppRole): string {
   switch (role) {
     case 'doctor':

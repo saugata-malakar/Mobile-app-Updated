@@ -37,7 +37,7 @@ import {
   registerUserV4,
 } from '../services/authService';
 import {pingServerHealth} from '../services/v4WorkflowService';
-import {HUB_OPTIONS, V4_COLORS} from '../theme/v4Theme';
+import {AppThemeMode, getThemePalette, HUB_OPTIONS, V4_COLORS} from '../theme/v4Theme';
 
 export interface UserPersona {
   role: 'admin' | 'doctor' | 'data_collector' | 'patient' | 'field_worker' | 'moderator';
@@ -58,8 +58,6 @@ const ROLE_CARDS: Array<{
   badge: string;
   color: string;
   desc: string;
-  demoId: string;
-  demoPass: string;
 }> = [
   {
     role: 'doctor',
@@ -68,8 +66,6 @@ const ROLE_CARDS: Array<{
     badge: '₹80 Direct · ₹30 Validate',
     color: '#2563EB',
     desc: 'Collect patient vitals, 3 wound photos, reports & clinical note (₹80) or validate ASHA records (₹30).',
-    demoId: 'doctor@demo.in',
-    demoPass: 'doctor123',
   },
   {
     role: 'field_worker',
@@ -78,8 +74,6 @@ const ROLE_CARDS: Array<{
     badge: '₹50 Per Accepted Case',
     color: '#22C55E',
     desc: 'Field collector intake: patient details & 3 guided wound photos (no diagnosis required).',
-    demoId: 'asha001',
-    demoPass: 'asha123',
   },
   {
     role: 'moderator',
@@ -88,18 +82,14 @@ const ROLE_CARDS: Array<{
     badge: '₹20 Per Approved Case',
     color: '#F59E0B',
     desc: 'Review AI-passed field collector records and approve or reject photo quality with reason.',
-    demoId: 'mod001',
-    demoPass: 'mod123',
   },
   {
     role: 'admin',
     icon: '⚙️',
     title: 'Admin',
-    badge: 'Full System Access',
+    badge: 'Authorized Only',
     color: '#8B5CF6',
-    desc: 'All-access governance: verify new accounts, access every portal, inspect cases & ₹ payouts.',
-    demoId: 'admin',
-    demoPass: 'admin123',
+    desc: 'Restricted to authorized Admin emails only (malakarg95@gmail.com, sovantrade@gmail.com).',
   },
   {
     role: 'patient',
@@ -108,8 +98,6 @@ const ROLE_CARDS: Array<{
     badge: 'Patient Self-Care',
     color: '#10B981',
     desc: 'View diabetic foot screening journey, ulcer trajectory, clinical notes & follow-up alerts.',
-    demoId: 'patient@demo.in',
-    demoPass: 'patient123',
   },
 ];
 
@@ -119,6 +107,8 @@ export default function PortalLoginScreen() {
   const navigation = useNavigation<any>();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [selectedRole, setSelectedRole] = useState<AppRole>('doctor');
+  const [themeMode, setThemeMode] = useState<AppThemeMode>('dark');
+  const palette = getThemePalette(themeMode);
 
   // Login fields
   const [identifier, setIdentifier] = useState('');
@@ -443,24 +433,57 @@ export default function PortalLoginScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="light-content" backgroundColor={V4_COLORS.bg} />
+    <SafeAreaView style={[styles.safe, {backgroundColor: palette.bg}]}>
+      <StatusBar
+        barStyle={themeMode === 'light' ? 'dark-content' : 'light-content'}
+        backgroundColor={palette.bg}
+      />
       <KeyboardAvoidingView
         style={{flex: 1}}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.scroll}>
-          {/* Header */}
+          {/* Header + Theme Toggle */}
           <View style={styles.header}>
-            <View style={styles.logoRow}>
-              <View style={styles.logoDot} />
-              <Text style={styles.appTitle}>Arogya Nidaan</Text>
-              <View style={styles.versionPill}>
-                <Text style={styles.versionText}>v4.0</Text>
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}>
+              <View style={styles.logoRow}>
+                <View style={styles.logoDot} />
+                <Text style={[styles.appTitle, {color: palette.text}]}>
+                  Arogya Nidaan
+                </Text>
+                <View style={styles.versionPill}>
+                  <Text style={styles.versionText}>v4.0</Text>
+                </View>
               </View>
+              <TouchableOpacity
+                onPress={() =>
+                  setThemeMode(m => (m === 'dark' ? 'light' : 'dark'))
+                }
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 8,
+                  backgroundColor: palette.card,
+                  borderWidth: 1,
+                  borderColor: palette.cardBorder,
+                }}>
+                <Text
+                  style={{
+                    color: palette.text,
+                    fontSize: 11,
+                    fontWeight: '700',
+                  }}>
+                  {themeMode === 'light' ? '🌙 Dark' : '☀️ Light'}
+                </Text>
+              </TouchableOpacity>
             </View>
-            <Text style={styles.institution}>
+            <Text style={[styles.institution, {color: palette.mutedText}]}>
               IIT Kharagpur & MMCH · Multi-Role Clinical Platform
             </Text>
           </View>
@@ -574,23 +597,48 @@ export default function PortalLoginScreen() {
                   {pendingNotice.name} ({pendingNotice.role}):{' '}
                   {pendingNotice.message}
                 </Text>
-                <TouchableOpacity
-                  style={styles.pendingAdminBtn}
-                  onPress={() => {
-                    setSelectedRole('admin');
-                    setMode('login');
-                    setIdentifier('admin');
-                    setPassword('admin123');
-                  }}>
-                  <Text style={styles.pendingAdminBtnText}>
-                    Sign In as Admin to Verify →
-                  </Text>
-                </TouchableOpacity>
               </View>
             ) : null}
 
             {mode === 'login' ? (
               <>
+                {selectedRole === 'admin' && (
+                  <View
+                    style={{
+                      padding: 10,
+                      borderRadius: 10,
+                      marginBottom: 10,
+                      backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                      borderWidth: 1,
+                      borderColor: 'rgba(245, 158, 11, 0.5)',
+                    }}>
+                    <Text
+                      style={{
+                        color: themeMode === 'light' ? '#92400E' : '#FDE68A',
+                        fontSize: 11,
+                        fontWeight: '700',
+                      }}>
+                      🔒 Restricted Admin Login: Only malakarg95@gmail.com and
+                      sovantrade@gmail.com can sign in as Admin.
+                    </Text>
+                  </View>
+                )}
+
+                <TouchableOpacity
+                  activeOpacity={0.9}
+                  disabled={busy}
+                  style={[
+                    styles.googleBtn,
+                    {marginTop: 0, marginBottom: 12},
+                    busy && {opacity: 0.6},
+                  ]}
+                  onPress={handleGoogleSignIn}>
+                  <Text style={styles.googleBtnText}>
+                    🔵 Continue with Your Own Google Email (
+                    {ROLE_CARDS.find(r => r.role === selectedRole)?.title})
+                  </Text>
+                </TouchableOpacity>
+
                 {hasSavedCreds && (
                   <TouchableOpacity
                     style={styles.savedBtn}
@@ -601,50 +649,42 @@ export default function PortalLoginScreen() {
                   </TouchableOpacity>
                 )}
 
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginBottom: 4,
-                  }}>
-                  <Text style={[styles.label, {marginBottom: 0}]}>
-                    Your Email ID, Phone, or Worker ID
-                  </Text>
-                  <TouchableOpacity
-                    onPress={() => {
-                      setIdentifier('');
-                      setPassword('');
-                    }}>
-                    <Text
-                      style={{
-                        color: '#60A5FA',
-                        fontSize: 11,
-                        fontWeight: '700',
-                      }}>
-                      ✉️ Use My Email
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+                <Text style={[styles.label, {color: palette.text}]}>
+                  Your Email ID, Phone, or Worker ID *
+                </Text>
                 <TextInput
                   value={identifier}
                   onChangeText={setIdentifier}
                   autoCapitalize="none"
                   keyboardType="email-address"
-                  placeholder="Enter your Email ID, Phone, or Worker ID"
-                  placeholderTextColor="rgba(148,163,184,0.75)"
-                  style={styles.input}
+                  placeholder="Enter your own Email ID"
+                  placeholderTextColor="rgba(148,163,184,0.85)"
+                  style={[
+                    styles.input,
+                    {backgroundColor: palette.inputBg, color: palette.text},
+                  ]}
                 />
 
-                <Text style={[styles.label, {marginTop: 12}]}>Password</Text>
+                <Text
+                  style={[styles.label, {marginTop: 12, color: palette.text}]}>
+                  Password *
+                </Text>
                 <View style={styles.passwordWrap}>
                   <TextInput
                     value={password}
                     onChangeText={setPassword}
                     secureTextEntry={!showPassword}
-                    placeholder="Enter password"
-                    placeholderTextColor="rgba(148,163,184,0.75)"
-                    style={[styles.input, {flex: 1, borderWidth: 0}]}
+                    placeholder="Enter your password"
+                    placeholderTextColor="rgba(148,163,184,0.85)"
+                    style={[
+                      styles.input,
+                      {
+                        flex: 1,
+                        borderWidth: 0,
+                        backgroundColor: palette.inputBg,
+                        color: palette.text,
+                      },
+                    ]}
                   />
                   <TouchableOpacity
                     onPress={() => setShowPassword(v => !v)}
@@ -668,17 +708,6 @@ export default function PortalLoginScreen() {
                       {ROLE_CARDS.find(r => r.role === selectedRole)?.title}
                     </Text>
                   )}
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  activeOpacity={0.9}
-                  disabled={busy}
-                  style={[styles.googleBtn, busy && {opacity: 0.6}]}
-                  onPress={handleGoogleSignIn}>
-                  <Text style={styles.googleBtnText}>
-                    🔵 Continue with Google (
-                    {ROLE_CARDS.find(r => r.role === selectedRole)?.title})
-                  </Text>
                 </TouchableOpacity>
               </>
             ) : (
@@ -896,40 +925,6 @@ export default function PortalLoginScreen() {
               </>
             )}
           </View>
-
-          {/* One-Click Demo Sign-In */}
-          <Text style={[styles.sectionLabel, {marginTop: 18}]}>
-            QUICK DEMO ONE-CLICK SIGN IN
-          </Text>
-          <View style={styles.demoGrid}>
-            {ROLE_CARDS.map(card => (
-              <TouchableOpacity
-                key={`demo_${card.role}`}
-                disabled={busy}
-                style={[styles.demoBtn, {borderColor: `${card.color}66`}]}
-                onPress={() => {
-                  setSelectedRole(card.role);
-                  setIdentifier(card.demoId);
-                  setPassword(card.demoPass);
-                  handleLogin(card.demoId, card.demoPass, card.role);
-                }}>
-                <Text style={styles.demoIcon}>{card.icon}</Text>
-                <Text style={styles.demoTitle}>{card.title}</Text>
-                <Text style={styles.demoCred}>{card.demoId}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          {/* Classic Clinical Hub Shortcut */}
-          <TouchableOpacity
-            style={styles.classicBtn}
-            onPress={() =>
-              navigation.navigate('DoctorCommandHub', {userRole: 'doctor'})
-            }>
-            <Text style={styles.classicBtnText}>
-              Open Classic Clinical Command Hub →
-            </Text>
-          </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
 

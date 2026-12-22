@@ -24,4 +24,119 @@ body {
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   background: #0b132b;
   color: #f8fafc;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* ── Global Light Theme Overrides (toggled via html.theme-light) ─────────── */
+html.theme-light body {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+html.theme-light [class*="bg-[#0B132B]"],
+html.theme-light [class*="bg-[#0b132b]"] {
+  background-color: #f1f5f9 !important;
+}
+
+html.theme-light [class*="bg-[#0E1736]"],
+html.theme-light [class*="bg-[#0e1736]"] {
+  background-color: #ffffff !important;
+}
+
+html.theme-light [class*="bg-[#111C38]"],
+html.theme-light [class*="bg-[#111c38]"] {
+  background-color: #ffffff !important;
+}
+
+html.theme-light [class*="bg-[#0C152E]"],
+html.theme-light [class*="bg-[#0c152e]"],
+html.theme-light [class*="bg-[#142142]"],
+html.theme-light [class*="bg-[#142142]"] {
+  background-color: #f8fafc !important;
+}
+
+html.theme-light [class*="bg-[#162347]"],
+html.theme-light [class*="bg-[#16254A]"],
+html.theme-light [class*="bg-[#1A284D]"],
+html.theme-light [class*="bg-[#1A2C56]"] {
+  background-color: #e2e8f0 !important;
+}
+
+html.theme-light [class*="border-[#1D2B52]"],
+html.theme-light [class*="border-[#1E2E54]"],
+html.theme-light [class*="border-[#1E2E56]"],
+html.theme-light [class*="border-[#22335A]"],
+html.theme-light [class*="border-[#23355E]"],
+html.theme-light [class*="border-[#253966]"],
+html.theme-light [class*="border-[#2A3F75]"],
+html.theme-light [class*="border-[#1C2C52]"],
+html.theme-light [class*="border-[#1A284D]"] {
+  border-color: #cbd5e1 !important;
+}
+
+html.theme-light .text-white {
+  color: #0f172a !important;
+}
+
+html.theme-light .text-slate-100,
+html.theme-light .text-slate-200 {
+  color: #1e293b !important;
+}
+
+html.theme-light .text-slate-300 {
+  color: #334155 !important;
+}
+
+html.theme-light .text-slate-400,
+html.theme-light .text-slate-500 {
+  color: #475569 !important;
+}
+
+html.theme-light .text-blue-200,
+html.theme-light .text-blue-300,
+html.theme-light .text-sky-200,
+html.theme-light .text-sky-300 {
+  color: #1d4ed8 !important;
+}
+
+html.theme-light .text-emerald-200,
+html.theme-light .text-emerald-300 {
+  color: #047857 !important;
+}
+
+html.theme-light .text-amber-100,
+html.theme-light .text-amber-200,
+html.theme-light .text-amber-300 {
+  color: #b45309 !important;
+}
+
+html.theme-light .text-rose-100,
+html.theme-light .text-rose-200,
+html.theme-light .text-rose-300 {
+  color: #be123c !important;
+}
+
+html.theme-light button[class*="bg-blue-600"],
+html.theme-light button[class*="bg-emerald-600"],
+html.theme-light button[class*="bg-amber-600"],
+html.theme-light button[class*="bg-red-600"],
+html.theme-light a[class*="bg-blue-600"],
+html.theme-light a[class*="bg-emerald-600"],
+html.theme-light a[class*="bg-red-600"] {
+  color: #ffffff !important;
+}
+
+html.theme-light input,
+html.theme-light select,
+html.theme-light textarea {
+  color: #0f172a !important;
+}
+
+html.theme-light [class*="bg-amber-950"],
+html.theme-light [class*="bg-blue-950"],
+html.theme-light [class*="bg-emerald-950"],
+html.theme-light [class*="bg-sky-950"],
+html.theme-light [class*="bg-rose-950"],
+html.theme-light [class*="bg-red-950"] {
+  background-color: #f8fafc !important;
 }

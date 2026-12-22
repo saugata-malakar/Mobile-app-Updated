@@ -5,7 +5,6 @@ import {
   fetchPublicModerators,
   getApiBaseUrl,
   loginUser,
-  persistUserSession,
   pingBackendHealth,
   registerUser,
   setApiBaseUrl,
@@ -13,6 +12,7 @@ import {
 } from '../services/api';
 import { HUB_OPTIONS } from '../utils/workflowUtils';
 import { subscribePwaState, triggerPwaInstall } from '../utils/pwaInstall';
+import { getTheme, toggleTheme } from '../utils/theme';
 import {
   isNeonAuthEnabled,
   neonGetSession,
@@ -32,9 +32,6 @@ const ROLES = [
     subtitle: 'Direct collection (₹80) & ASHA validation (₹30)',
     icon: '🩺',
     badge: 'Clinical Portal',
-    demoIdentifier: 'doctor@demo.in',
-    demoPassword: 'doctor123',
-    demoLabel: 'Doctor Demo',
     border: 'border-blue-500/60',
     route: '/',
   },
@@ -44,9 +41,6 @@ const ROLES = [
     subtitle: 'Field data collection & 3-photo upload (₹50)',
     icon: '📋',
     badge: 'Field Collector',
-    demoIdentifier: 'asha@demo.in',
-    demoPassword: 'asha123',
-    demoLabel: 'ASHA Demo',
     border: 'border-teal-500/60',
     route: '/field-collector',
   },
@@ -56,21 +50,15 @@ const ROLES = [
     subtitle: 'Verify ASHA submissions & photos (₹20)',
     icon: '🔍',
     badge: 'QA Review Portal',
-    demoIdentifier: 'moderator@demo.in',
-    demoPassword: 'mod123',
-    demoLabel: 'Moderator Demo',
     border: 'border-violet-500/60',
     route: '/moderator',
   },
   {
     id: 'admin',
     title: 'Admin',
-    subtitle: 'Full system, users, approvals & ₹ payouts',
+    subtitle: 'Restricted: authorized Admin email IDs only',
     icon: '⚙️',
-    badge: 'Admin Control',
-    demoIdentifier: 'admin@hospital.in',
-    demoPassword: 'admin123',
-    demoLabel: 'Admin Demo',
+    badge: 'Owner Only',
     border: 'border-amber-500/60',
     route: '/admin-overview',
   },
@@ -80,22 +68,9 @@ const ROLES = [
     subtitle: 'Healing journey, wound history & teleconsult',
     icon: '🩹',
     badge: 'Patient Portal',
-    demoIdentifier: 'patient@demo.in',
-    demoPassword: 'patient123',
-    demoLabel: 'Patient Demo',
     border: 'border-sky-500/60',
     route: '/patient-portal',
   },
-];
-
-const QUICK_DEMOS = [
-  { label: '🩺 Doctor', role: 'doctor', identifier: 'doctor@demo.in', password: 'doctor123', name: 'Dr. Clinical Specialist' },
-  { label: '📋 ASHA', role: 'field_worker', worker_type: 'ASHA', identifier: 'asha@demo.in', password: 'asha123', name: 'Manasi Roy (ASHA)' },
-  { label: '📋 ICDS', role: 'field_worker', worker_type: 'ICDS', identifier: 'icds@demo.in', password: 'icds123', name: 'ICDS Worker Demo' },
-  { label: '📋 CHO', role: 'field_worker', worker_type: 'CHO', identifier: 'cho@demo.in', password: 'cho123', name: 'CHO Officer Demo' },
-  { label: '🔍 Moderator', role: 'moderator', identifier: 'moderator@demo.in', password: 'mod123', name: 'QA Moderator' },
-  { label: '⚙️ Admin', role: 'admin', identifier: 'admin@hospital.in', password: 'admin123', name: 'System Admin' },
-  { label: '🩹 Patient', role: 'patient', identifier: 'patient@demo.in', password: 'patient123', name: 'Ramesh Chandra Sen' },
 ];
 
 function routeForRole(role) {
@@ -137,9 +112,10 @@ export default function DoctorLogin() {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [selectedRole, setSelectedRole] = useState(() => apkLaunchMeta?.roleObj || ROLES[0]);
 
-  // Login form state
-  const [identifier, setIdentifier] = useState(ROLES[0].demoIdentifier);
-  const [password, setPassword] = useState(ROLES[0].demoPassword);
+  // Login form state (always empty — no default/demo credentials)
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [theme, setThemeState] = useState(() => getTheme());
 
   // Register form state
   const [fullName, setFullName] = useState('');
@@ -346,15 +322,6 @@ export default function DoctorLogin() {
   const handleRoleSelect = (role) => {
     setSelectedRole(role);
     setErrorMsg('');
-    if (mode === 'login') {
-      const isDefaultDemo =
-        !identifier.trim() ||
-        ROLES.some((r) => r.demoIdentifier.toLowerCase() === identifier.trim().toLowerCase());
-      if (isDefaultDemo) {
-        setIdentifier(role.demoIdentifier);
-        setPassword(role.demoPassword);
-      }
-    }
   };
 
   const performLogin = async (loginId, loginPass, roleHint) => {
@@ -379,19 +346,10 @@ export default function DoctorLogin() {
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     if (!identifier.trim() || !password) {
-      setErrorMsg('Please enter your Email / Phone / Username / Worker ID and password.');
+      setErrorMsg('Please enter your Email ID / Phone / Username / Worker ID and password.');
       return;
     }
     await performLogin(identifier.trim(), password, selectedRole.id);
-  };
-
-  const handleQuickDemo = async (demo) => {
-    const roleObj = ROLES.find((r) => r.id === demo.role) || ROLES[0];
-    setSelectedRole(roleObj);
-    setMode('login');
-    setIdentifier(demo.identifier);
-    setPassword(demo.password);
-    await performLogin(demo.identifier, demo.password, demo.role);
   };
 
   const handleGoogleSignIn = async () => {
@@ -645,21 +603,20 @@ export default function DoctorLogin() {
     }
   };
 
-  const handlePatientDemo = () => {
-    persistUserSession({
-      user_id: 'PAT_KGP_01',
-      role: 'patient',
-      full_name: 'Ramesh Chandra Sen',
-      email: 'patient@demo.in',
-      token: 'demo_token_patient',
-      refresh_token: 'demo_refresh_token',
-    });
-    navigate('/patient-portal');
-  };
-
   return (
     <div className="min-h-screen relative flex items-center justify-center bg-[#0B132B] p-4 sm:p-6 font-sans">
       <div className="w-full max-w-4xl relative z-10">
+        {/* Theme Toggle */}
+        <div className="flex justify-end mb-2">
+          <button
+            type="button"
+            onClick={() => setThemeState(toggleTheme())}
+            className="px-3 py-1.5 rounded-lg bg-[#162347] hover:bg-[#1E2F5E] border border-[#253966] text-slate-200 text-xs font-bold flex items-center gap-1.5 shadow"
+          >
+            <span>{theme === 'light' ? '🌙' : '☀️'}</span>
+            <span>{theme === 'light' ? 'Dark Mode' : 'Light Mode'}</span>
+          </button>
+        </div>
         {/* Institutional Header */}
         <div className="text-center mb-6">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-blue-900/30 border border-blue-700/40 text-blue-300 text-xs font-semibold tracking-wider uppercase mb-2.5">
@@ -784,14 +741,6 @@ export default function DoctorLogin() {
                 🔐 Neon Email Auth
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={handlePatientDemo}
-              className="px-3 py-1.5 rounded-lg bg-[#0E1736] hover:bg-[#1A284D] border border-[#253966] text-sky-300 text-[11px] font-semibold transition-colors"
-            >
-              👤 Patient Portal Demo →
-            </button>
           </div>
 
           {/* 4 Role Cards */}
@@ -841,13 +790,6 @@ export default function DoctorLogin() {
                 <strong>{pendingNotice.name}</strong> ({pendingNotice.role}) — {pendingNotice.message}
               </p>
               <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => handleQuickDemo(QUICK_DEMOS[5])}
-                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold"
-                >
-                  Sign In as Admin to Verify Now →
-                </button>
                 <button
                   type="button"
                   onClick={() => setPendingNotice(null)}
@@ -1064,31 +1006,35 @@ export default function DoctorLogin() {
             </div>
           ) : mode === 'login' ? (
             <div className="space-y-5">
-              <div className="p-3 rounded-xl bg-blue-950/35 border border-blue-700/40 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] text-blue-200 leading-snug">
-                  <strong>Using your own Email ID?</strong> Enter your email &amp; password below, use{' '}
-                  <strong>Continue with Google</strong>, or create an account in <strong>Register</strong> /{' '}
-                  <strong>Neon Email Auth</strong> — once verified you can immediately add Patient &amp; Screening data.
-                </p>
+              {selectedRole.id === 'admin' && (
+                <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-500/50 text-xs text-amber-200">
+                  <strong>🔒 Restricted Admin Access:</strong> Only authorized Admin email IDs (<span className="font-mono">malakarg95@gmail.com</span>, <span className="font-mono">sovantrade@gmail.com</span>) can sign in as Admin.
+                </div>
+              )}
+
+              {neonAuthEnabled && (
                 <button
                   type="button"
-                  onClick={() => { setIdentifier(''); setPassword(''); setErrorMsg(''); }}
-                  className="px-2.5 py-1 rounded-lg bg-[#162347] hover:bg-[#1E2F5E] border border-[#2A3F75] text-[11px] font-bold text-sky-300 shrink-0"
+                  disabled={loading}
+                  onClick={handleGoogleSignIn}
+                  className="w-full py-3 px-4 rounded-lg font-bold text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 transition-colors flex items-center justify-center gap-2 text-xs shadow"
                 >
-                  ✉️ Clear &amp; Type My Email ID
+                  <span>🔵</span> Continue with Your Own Google Email ID ({selectedRole.title})
                 </button>
-              </div>
+              )}
+
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5">
-                      Email, Phone, Username, or Worker ID
+                      Your Email ID, Phone, or Worker ID *
                     </label>
                     <input
                       type="text"
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
-                      placeholder="e.g. doctor@demo.in, 9831000002, ASHA_WB_0042"
+                      placeholder="Enter your own email ID"
+                      autoComplete="username"
                       required
                       className="w-full px-3.5 py-2.5 bg-[#0C152E] border border-[#253966] text-white rounded-lg placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500 text-xs font-medium"
                     />
@@ -1096,13 +1042,14 @@ export default function DoctorLogin() {
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5">
-                      Access Password
+                      Access Password *
                     </label>
                     <input
                       type="password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
+                      placeholder="Enter your password"
+                      autoComplete="current-password"
                       required
                       className="w-full px-3.5 py-2.5 bg-[#0C152E] border border-[#253966] text-white rounded-lg placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500 text-xs font-medium"
                     />
@@ -1116,38 +1063,7 @@ export default function DoctorLogin() {
                 >
                   {loading ? 'Authenticating…' : `Sign In as ${selectedRole.title}`}
                 </button>
-
-                {neonAuthEnabled && (
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={handleGoogleSignIn}
-                    className="w-full py-2.5 px-4 rounded-lg font-bold text-slate-900 bg-white hover:bg-slate-100 transition-colors flex items-center justify-center gap-2 text-xs shadow"
-                  >
-                    <span>🔵</span> Continue with Google ({selectedRole.title})
-                  </button>
-                )}
               </form>
-
-              {/* 1-Click Quick Login Buttons */}
-              <div className="pt-4 border-t border-[#1C2C52]">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
-                  1-Click Quick Demo Login (All 4 Roles & Field Subtypes)
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {QUICK_DEMOS.map((demo) => (
-                    <button
-                      key={demo.identifier}
-                      type="button"
-                      disabled={loading}
-                      onClick={() => handleQuickDemo(demo)}
-                      className="px-3 py-1.5 rounded-lg bg-[#0C152E] hover:bg-[#192952] border border-[#253966] text-slate-200 text-xs font-semibold transition-colors disabled:opacity-50"
-                    >
-                      {demo.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
             </div>
           ) : (
             <form onSubmit={handleRegisterSubmit} className="space-y-4">

@@ -16,6 +16,16 @@ import {
 
 export const authRoutes = new Hono();
 
+export const ALLOWED_ADMIN_EMAILS = new Set([
+  'malakarg95@gmail.com',
+  'sovantrade@gmail.com',
+]);
+
+export function isAllowedAdminEmail(email?: string | null): boolean {
+  const clean = String(email || '').trim().toLowerCase();
+  return Boolean(clean && ALLOWED_ADMIN_EMAILS.has(clean));
+}
+
 export async function requireUser(
   authHeader: string | undefined,
   allowedRoles?: Set<string>
@@ -29,6 +39,14 @@ export async function requireUser(
       error: {
         status: 403,
         detail: `Account is ${user.status || 'inactive'}. Contact administrator.`,
+      },
+    };
+  }
+  if (user.role === 'admin' && !isAllowedAdminEmail(user.email)) {
+    return {
+      error: {
+        status: 403,
+        detail: 'Admin access is restricted strictly to authorized email accounts only.',
       },
     };
   }
@@ -80,6 +98,13 @@ authRoutes.post('/api/v1/auth/register', async (c) => {
   let workerId = cleanStr(body.worker_id);
   const fullName = cleanStr(body.full_name);
   const password = String(body.password || '');
+
+  if (role === 'admin' && !isAllowedAdminEmail(email)) {
+    return c.json(
+      { detail: 'Admin registration is disabled. Only authorized Admin email accounts can access Admin.' },
+      403
+    );
+  }
 
   if (!fullName) {
     return c.json({ detail: 'full_name is required' }, 400);
@@ -268,6 +293,19 @@ authRoutes.post('/api/v1/auth/login', async (c) => {
       403
     );
   }
+  if (row.role === 'admin' && !isAllowedAdminEmail(row.email)) {
+    await recordLoginAuditEvent({
+      event_type: 'blocked_login',
+      user: row,
+      platform,
+      auth_method: 'password',
+      detail: 'Blocked: unauthorized admin email',
+    });
+    return c.json(
+      { detail: 'Admin login is strictly restricted to authorized email IDs only (malakarg95@gmail.com, sovantrade@gmail.com).' },
+      403
+    );
+  }
   if (row.status === 'pending') {
     await recordLoginAuditEvent({
       event_type: 'blocked_login',
@@ -437,8 +475,7 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
   if (!email) {
     return c.json({ detail: 'Neon Auth token missing email claim' }, 400);
   }
-  const OWNER_GMAIL = 'malakarg95@gmail.com';
-  const isVerifiedOwner = verifiedClaimEmail === OWNER_GMAIL;
+  const isVerifiedAdminEmail = isAllowedAdminEmail(verifiedClaimEmail);
 
   const platform = cleanStr(body.platform) || 'website';
   const authMethod = cleanStr(body.auth_method) || 'google_oauth';
@@ -450,18 +487,24 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
 
   if (existing.rows[0]) {
     const row = existing.rows[0];
-    if (isVerifiedOwner && (row.status !== 'active' || row.role !== 'admin')) {
-      const nowOwnerLogin = new Date().toISOString();
+    if (isVerifiedAdminEmail && (row.status !== 'active' || row.role !== 'admin')) {
+      const nowAdminLogin = new Date().toISOString();
       await pool.query(
         `UPDATE app_users
          SET status = 'active', role = 'admin', last_login_at = $1, last_login_platform = $2
          WHERE user_id = $3`,
-        [nowOwnerLogin, platform, row.user_id]
+        [nowAdminLogin, platform, row.user_id]
       );
       row.status = 'active';
       row.role = 'admin';
-      row.last_login_at = nowOwnerLogin;
+      row.last_login_at = nowAdminLogin;
       row.last_login_platform = platform;
+    }
+    if (row.role === 'admin' && !isAllowedAdminEmail(row.email)) {
+      return c.json(
+        { detail: 'Admin login is strictly restricted to authorized email IDs only.' },
+        403
+      );
     }
     if (row.status !== 'active') {
       const pendingUser = serializeUser(row);
@@ -501,7 +544,13 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
   }
 
   const requestedRole = String(body.role || 'doctor').trim().toLowerCase();
-  const role = isVerifiedOwner ? 'admin' : ALLOWED_ROLES.has(requestedRole) ? requestedRole : 'doctor';
+  if (requestedRole === 'admin' && !isVerifiedAdminEmail) {
+    return c.json(
+      { detail: 'Admin access is restricted strictly to authorized email accounts only.' },
+      403
+    );
+  }
+  const role = isVerifiedAdminEmail ? 'admin' : ALLOWED_ROLES.has(requestedRole) ? requestedRole : 'doctor';
   const workerType =
     role === 'field_worker'
       ? (cleanStr(body.worker_type) || 'ASHA').toUpperCase()
@@ -522,9 +571,14 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
 
   const fullName = cleanStr(claims.name || body.name || email.split('@')[0]) || 'Clinician';
   const prefix = role === 'field_worker' ? workerType || 'ASHA' : role.slice(0, 3).toUpperCase();
-  const userId = isVerifiedOwner ? 'ADM_OWNER_01' : uidHex(prefix, 4);
+  const userId =
+    verifiedClaimEmail === 'malakarg95@gmail.com'
+      ? 'ADM_OWNER_01'
+      : verifiedClaimEmail === 'sovantrade@gmail.com'
+      ? 'ADM_SOVAN_01'
+      : uidHex(prefix, 4);
   const nowIso = new Date().toISOString();
-  const initialStatus = isVerifiedOwner ? 'active' : 'pending';
+  const initialStatus = isVerifiedAdminEmail ? 'active' : 'pending';
 
   await pool.query(
     `INSERT INTO app_users (
@@ -547,8 +601,8 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
       assignedModId,
       assignedModName,
       initialStatus,
-      isVerifiedOwner ? nowIso : null,
-      isVerifiedOwner ? platform : null,
+      isVerifiedAdminEmail ? nowIso : null,
+      isVerifiedAdminEmail ? platform : null,
       nowIso,
     ]
   );
@@ -556,13 +610,13 @@ authRoutes.post('/api/v1/auth/neon-sync', async (c) => {
   const created = await pool.query(`SELECT * FROM app_users WHERE LOWER(COALESCE(email, '')) = LOWER($1) LIMIT 1`, [email]);
   const createdRow = created.rows[0];
   const user = serializeUser(createdRow);
-  if (isVerifiedOwner && createdRow) {
+  if (isVerifiedAdminEmail && createdRow) {
     await recordLoginAuditEvent({
       event_type: 'google_login',
       user,
       platform,
       auth_method: authMethod,
-      detail: 'Owner signed in via Google / Neon Auth (active admin)',
+      detail: 'Authorized Admin signed in via Google / Neon Auth',
     });
     const token = createJwt(createdRow);
     return c.json({ status: 'success', data: { token, refresh_token: token, role: user.role, user } });

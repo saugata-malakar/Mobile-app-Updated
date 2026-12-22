@@ -14,7 +14,7 @@ import {
   uidHex,
   verifySheetFeedKey,
 } from '../db';
-import { requireUser } from './auth';
+import { isAllowedAdminEmail, requireUser } from './auth';
 
 export const adminRoutes = new Hono();
 
@@ -123,7 +123,13 @@ async function patchAdminUser(userId: string, body: Record<string, any>) {
   };
 
   if (body.status !== undefined) setCol('status', String(body.status).trim().toLowerCase());
-  if (body.role !== undefined) setCol('role', String(body.role).trim().toLowerCase());
+  if (body.role !== undefined) {
+    const nextRole = String(body.role).trim().toLowerCase();
+    if (nextRole === 'admin' && !isAllowedAdminEmail(curRes.rows[0].email)) {
+      throw new Error('Only malakarg95@gmail.com and sovantrade@gmail.com can have Admin role.');
+    }
+    setCol('role', nextRole);
+  }
   if (body.district !== undefined) setCol('district', cleanStr(body.district));
   if (body.hub_name !== undefined) setCol('hub_name', cleanStr(body.hub_name));
   const rawPw = body.new_password ?? body.password;

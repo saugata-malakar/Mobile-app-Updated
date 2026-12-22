@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { clearAuth, fetchAdminStats, getApiBaseUrl, getStoredUser, isSandboxMode } from '../services/api';
 import { subscribePwaState, triggerPwaInstall } from '../utils/pwaInstall';
+import { getTheme, toggleTheme } from '../utils/theme';
 
 export default function Layout({ doctor, children }) {
   const navigate = useNavigate();
@@ -9,8 +10,14 @@ export default function Layout({ doctor, children }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [pwaState, setPwaState] = useState({ canPrompt: false, isInstalled: false });
+  const [theme, setThemeState] = useState(() => getTheme());
 
   useEffect(() => subscribePwaState(setPwaState), []);
+  useEffect(() => {
+    const onTheme = (e) => setThemeState(e.detail || getTheme());
+    window.addEventListener('arogya-theme-changed', onTheme);
+    return () => window.removeEventListener('arogya-theme-changed', onTheme);
+  }, []);
 
   const [, setProfileTick] = useState(0);
   useEffect(() => {
@@ -258,6 +265,15 @@ export default function Layout({ doctor, children }) {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setThemeState(toggleTheme())}
+              className="px-2.5 py-1 rounded-lg bg-[#16254A] hover:bg-[#1E3366] text-slate-200 border border-[#253966] font-bold text-xs flex items-center gap-1 transition-colors"
+              title="Toggle Dark / Light Theme"
+            >
+              <span>{theme === 'light' ? '🌙' : '☀️'}</span>
+              <span>{theme === 'light' ? 'Dark' : 'Light'}</span>
+            </button>
             {!pwaState.isInstalled && (
               <button
                 type="button"
