@@ -104,7 +104,7 @@ export async function fetchDoctorMe() {
     return {
       id: 'DOC_IITKGP_01',
       name: 'Dr. Clinical Specialist',
-      email: 'doctor@demo.in',
+      email: '',
       role: localStorage.getItem('user_role') || 'doctor',
       specialisation: 'Diabetology & Vascular Wound Care',
       hospital_name: 'Midnapore Medical College & Hospital',

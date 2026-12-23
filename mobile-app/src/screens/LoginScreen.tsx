@@ -309,7 +309,7 @@ export default function LoginScreen({navigation, route}: Props) {
                   value={usernameOrWorkerId}
                   onChangeText={setUsernameOrWorkerId}
                   autoCapitalize="none"
-                  placeholder="e.g. DOC_01 or asha001"
+                  placeholder="Enter your own Worker ID"
                   placeholderTextColor="rgba(148,163,184,0.8)"
                   style={styles.input}
                 />
@@ -409,7 +409,7 @@ export default function LoginScreen({navigation, route}: Props) {
                 value={identifier}
                 onChangeText={setIdentifier}
                 autoCapitalize="none"
-                placeholder="e.g. doctor@demo.in or asha001 or 9831000001"
+                placeholder="Enter your own Email ID"
                 placeholderTextColor="rgba(148,163,184,0.8)"
                 style={styles.input}
               />

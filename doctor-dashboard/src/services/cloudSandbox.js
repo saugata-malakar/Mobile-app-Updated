@@ -1,10 +1,15 @@
 // Local browser-persisted clinical workflow store used automatically when the
 // website is opened on static hosting (e.g. Vercel) without an external FastAPI backend.
 
-const KEY_USERS = 'dc_sandbox_users_v1';
+const KEY_USERS = 'dc_sandbox_users_v2';
 const KEY_SUBS = 'dc_sandbox_subs_v1';
 const KEY_PAYS = 'dc_sandbox_pays_v1';
 const KEY_RATES = 'dc_sandbox_rates_v1';
+
+const ALLOWED_ADMIN_EMAILS = new Set([
+  'malakarg95@gmail.com',
+  'sovantrade@gmail.com',
+]);
 
 const DEFAULT_RATES = {
   doctor_direct: 80,
@@ -16,105 +21,32 @@ const DEFAULT_RATES = {
 
 const SEEDED_USERS = [
   {
-    user_id: 'DOC_IITKGP_01',
-    email: 'doctor@demo.in',
-    phone: '9831000001',
-    username: 'doctor',
-    worker_id: 'DOC_IITKGP_01',
-    password: 'doctor123',
-    full_name: 'Dr. Clinical Specialist',
-    role: 'doctor',
-    specialization: 'Diabetology & Podiatric Surgery',
-    district: 'Paschim Medinipur',
-    status: 'active',
-    created_at: '2026-10-01T09:00:00.000Z',
-  },
-  {
-    user_id: 'ASHA_WB_0042',
-    email: 'asha@demo.in',
-    phone: '9831000002',
-    username: 'asha001',
-    worker_id: 'ASHA_WB_0042',
-    password: 'asha123',
-    full_name: 'Manasi Roy (ASHA)',
-    role: 'field_worker',
-    worker_type: 'ASHA',
-    district: 'Paschim Medinipur',
-    assigned_moderator_id: 'MOD_MMCH_01',
-    assigned_moderator_name: 'QA Moderator',
-    status: 'active',
-    created_at: '2026-10-01T09:05:00.000Z',
-  },
-  {
-    user_id: 'ICDS_WB_0010',
-    email: 'icds@demo.in',
-    phone: '9831000003',
-    username: 'icds001',
-    worker_id: 'ICDS_WB_0010',
-    password: 'icds123',
-    full_name: 'ICDS Worker Demo',
-    role: 'field_worker',
-    worker_type: 'ICDS',
-    district: 'Jhargram',
-    assigned_moderator_id: 'MOD_MMCH_01',
-    assigned_moderator_name: 'QA Moderator',
-    status: 'active',
-    created_at: '2026-10-01T09:10:00.000Z',
-  },
-  {
-    user_id: 'CHO_WB_0015',
-    email: 'cho@demo.in',
-    phone: '9831000006',
-    username: 'cho001',
-    worker_id: 'CHO_WB_0015',
-    password: 'cho123',
-    full_name: 'CHO Officer Demo',
-    role: 'field_worker',
-    worker_type: 'CHO',
-    district: 'Bankura',
-    assigned_moderator_id: 'MOD_MMCH_01',
-    assigned_moderator_name: 'QA Moderator',
-    status: 'active',
-    created_at: '2026-10-01T09:15:00.000Z',
-  },
-  {
-    user_id: 'MOD_MMCH_01',
-    email: 'moderator@demo.in',
-    phone: '9831000004',
-    username: 'mod001',
-    worker_id: 'MOD_MMCH_01',
-    password: 'mod123',
-    full_name: 'QA Moderator',
-    role: 'moderator',
-    district: 'Paschim Medinipur',
-    status: 'active',
-    created_at: '2026-10-01T09:20:00.000Z',
-  },
-  {
-    user_id: 'ADMIN_MMCH_01',
-    email: 'admin@hospital.in',
-    phone: '9831000005',
-    username: 'admin',
-    worker_id: 'ADMIN_MMCH_01',
-    password: 'admin123',
-    full_name: 'System Admin',
+    user_id: 'ADM_OWNER_01',
+    email: 'malakarg95@gmail.com',
+    phone: '',
+    username: 'malakarg95',
+    worker_id: 'ADM_OWNER_01',
+    password: '',
+    full_name: 'Saugata Malakar (Owner Admin)',
     role: 'admin',
     district: 'Paschim Medinipur',
+    hub_name: 'Midnapore Apex Hub (MMCH)',
     status: 'active',
     created_at: '2026-10-01T09:25:00.000Z',
   },
   {
-    user_id: 'PAT_KGP_01',
-    email: 'patient@demo.in',
-    phone: '9831000007',
-    username: 'patient',
-    worker_id: 'PAT_KGP_01',
-    password: 'patient123',
-    full_name: 'Ramesh Chandra Sen',
-    role: 'patient',
+    user_id: 'ADM_SOVAN_01',
+    email: 'sovantrade@gmail.com',
+    phone: '',
+    username: 'sovantrade',
+    worker_id: 'ADM_SOVAN_01',
+    password: '',
+    full_name: 'Sovanlal Mondal (Admin)',
+    role: 'admin',
     district: 'Paschim Medinipur',
+    hub_name: 'Midnapore Apex Hub (MMCH)',
     status: 'active',
-    created_at: '2026-10-01T09:30:00.000Z',
+    created_at: '2026-10-01T09:26:00.000Z',
   },
 ];
 
@@ -220,6 +152,9 @@ export function sandboxRegister(payload) {
   }
 
   const role = (payload.role || 'field_worker').toLowerCase();
+  if (role === 'admin' && !ALLOWED_ADMIN_EMAILS.has(email)) {
+    throw new Error('Admin registration is restricted strictly to malakarg95@gmail.com and sovantrade@gmail.com.');
+  }
   const prefix =
     role === 'doctor' ? 'DOC' : role === 'moderator' ? 'MOD' : role === 'admin' ? 'ADM' : role === 'patient' ? 'PAT' : 'FW';
   let assignedModId = payload.assigned_moderator_id?.trim() || '';
@@ -294,8 +229,11 @@ export function sandboxLogin(identifier, password) {
       (u.worker_id || '').toLowerCase() === idClean
   );
 
-  if (!match || match.password !== password) {
+  if (!match || !match.password || match.password !== password) {
     throw new Error('Invalid identifier or password.');
+  }
+  if (match.role === 'admin' && !ALLOWED_ADMIN_EMAILS.has((match.email || '').toLowerCase())) {
+    throw new Error('Admin login is strictly restricted to malakarg95@gmail.com and sovantrade@gmail.com.');
   }
   if (match.status === 'pending') {
     throw new Error('Account is pending Admin verification. An Administrator must approve your account before you can sign in.');

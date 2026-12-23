@@ -1,5 +1,5 @@
 /* Arogya Nidaan PWA Service Worker — Network-First for instant updates */
-const CACHE_NAME = 'arogya-nidaan-pwa-v2';
+const CACHE_NAME = 'arogya-nidaan-pwa-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
